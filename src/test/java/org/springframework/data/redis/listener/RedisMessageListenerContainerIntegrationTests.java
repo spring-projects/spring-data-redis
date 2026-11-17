@@ -16,7 +16,7 @@
 package org.springframework.data.redis.listener;
 
 import static org.assertj.core.api.Assertions.*;
-import static org.awaitility.Awaitility.*;
+import static org.springframework.data.redis.util.ThingsToWaitFor.*;
 
 import java.util.Arrays;
 import java.util.Collection;
@@ -212,7 +212,7 @@ class RedisMessageListenerContainerIntegrationTests {
 		received.await(2, TimeUnit.SECONDS);
 		container.destroy();
 
-		await().until(() -> subscriptions1.get() > 0 || subscriptions2.get() > 0);
+		shortAwait().until(() -> subscriptions1.get() > 0 || subscriptions2.get() > 0);
 
 		assertThat(subscriptions1.get() + subscriptions2.get()).isGreaterThan(0);
 	}
@@ -260,7 +260,7 @@ class RedisMessageListenerContainerIntegrationTests {
 		assertThat(received.await(2, TimeUnit.SECONDS)).isTrue();
 		container.destroy();
 
-		await().until(() -> subscriptions1.get() > 0 || subscriptions2.get() > 0);
+		shortAwait().until(() -> subscriptions1.get() > 0 || subscriptions2.get() > 0);
 
 		assertThat(subscriptions1.get() + subscriptions2.get()).isGreaterThan(0);
 	}
@@ -289,7 +289,7 @@ class RedisMessageListenerContainerIntegrationTests {
 		container.start();
 
 		// Listeners run on a listener executor and they can be notified later
-		await().untilAtomic(subscriptions, Matchers.is(2));
+		shortAwait().untilAtomic(subscriptions, Matchers.is(2));
 		assertThat(subscriptions.get()).isEqualTo(2);
 
 		try (RedisConnection connection = connectionFactory.getConnection()) {
@@ -342,7 +342,7 @@ class RedisMessageListenerContainerIntegrationTests {
 		container.addMessageListener(channelListener, new ChannelTopic("a-channel-1"));
 
 		// Listeners run on a listener executor and they can be notified later
-		await().untilAtomic(subscriptions, Matchers.is(4));
+		shortAwait().untilAtomic(subscriptions, Matchers.is(4));
 		assertThat(subscriptions.get()).isEqualTo(4);
 
 		try (RedisConnection connection = connectionFactory.getConnection()) {
