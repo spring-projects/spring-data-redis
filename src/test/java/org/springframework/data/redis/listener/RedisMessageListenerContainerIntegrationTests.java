@@ -16,15 +16,14 @@
 package org.springframework.data.redis.listener;
 
 import static org.assertj.core.api.Assertions.*;
-import static org.awaitility.Awaitility.*;
+import static org.springframework.data.redis.util.ThingsToWaitFor.*;
 
-import java.time.Duration;
 import java.util.Arrays;
 import java.util.Collection;
-import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -216,7 +215,7 @@ class RedisMessageListenerContainerIntegrationTests {
 		received.await(2, TimeUnit.SECONDS);
 		container.destroy();
 
-		await().until(() -> subscriptions1.get() > 0 || subscriptions2.get() > 0);
+		shortAwait().until(() -> subscriptions1.get() > 0 || subscriptions2.get() > 0);
 
 		assertThat(subscriptions1.get() + subscriptions2.get()).isGreaterThan(0);
 	}
@@ -264,7 +263,7 @@ class RedisMessageListenerContainerIntegrationTests {
 		assertThat(received.await(2, TimeUnit.SECONDS)).isTrue();
 		container.destroy();
 
-		await().until(() -> subscriptions1.get() > 0 || subscriptions2.get() > 0);
+		shortAwait().until(() -> subscriptions1.get() > 0 || subscriptions2.get() > 0);
 
 		assertThat(subscriptions1.get() + subscriptions2.get()).isGreaterThan(0);
 	}
@@ -293,7 +292,7 @@ class RedisMessageListenerContainerIntegrationTests {
 		container.start();
 
 		// Listeners run on a listener executor and they can be notified later
-		await().untilAtomic(subscriptions, Matchers.is(2));
+		shortAwait().untilAtomic(subscriptions, Matchers.is(2));
 		assertThat(subscriptions.get()).isEqualTo(2);
 
 		try (RedisConnection connection = connectionFactory.getConnection()) {
@@ -346,7 +345,7 @@ class RedisMessageListenerContainerIntegrationTests {
 		container.addMessageListener(channelListener, new ChannelTopic("a-channel-1"));
 
 		// Listeners run on a listener executor and they can be notified later
-		await().untilAtomic(subscriptions, Matchers.is(4));
+		shortAwait().untilAtomic(subscriptions, Matchers.is(4));
 		assertThat(subscriptions.get()).isEqualTo(4);
 
 		try (RedisConnection connection = connectionFactory.getConnection()) {
@@ -366,8 +365,8 @@ class RedisMessageListenerContainerIntegrationTests {
 	void shouldRemoveListenerFromChannelsAndTopics() throws Exception {
 
 		AtomicInteger subscriptions = new AtomicInteger();
-		Map<String, String> patternsMessages = new HashMap<>();
-		Map<String, String> channelsMessages = new HashMap<>();
+		Map<String, String> patternsMessages = new ConcurrentHashMap<>();
+		Map<String, String> channelsMessages = new ConcurrentHashMap<>();
 
 		MessageListener patternListener = new CompositeListener() {
 			@Override
@@ -404,7 +403,7 @@ class RedisMessageListenerContainerIntegrationTests {
 			container.addMessageListener(channelListener, new ChannelTopic("a-channel-1"));
 
 			// Wait for the subscriptions to register
-			await().untilAtomic(subscriptions, Matchers.is(5));
+			shortAwait().untilAtomic(subscriptions, Matchers.is(5));
 
 			try (RedisConnection connection = connectionFactory.getConnection()) {
 
@@ -415,7 +414,7 @@ class RedisMessageListenerContainerIntegrationTests {
 				connection.publish("a-pattern-0".getBytes(), "pattern100".getBytes());
 				connection.publish("a-pattern-1".getBytes(), "pattern101".getBytes());
 				connection.publish("a-pattern-2".getBytes(), "pattern102".getBytes());
-				await().atMost(Duration.ofSeconds(15)).untilAsserted(() -> {
+				shortAwait().untilAsserted(() -> {
 					assertThat(patternsMessages).doesNotContain(entry("a-pattern-0", "pattern100"))
 							.contains(entry("a-pattern-1", "pattern101"), entry("a-pattern-2", "pattern102"));
 				});
@@ -425,16 +424,15 @@ class RedisMessageListenerContainerIntegrationTests {
 				container.removeMessageListener(patternListener,
 						Set.of(new PatternTopic("a-pattern-1"), new PatternTopic("a-pattern-2")));
 
-				// no listener should receive msgs
-				connection.publish("a-pattern-0".getBytes(), "pattern100".getBytes());
-				connection.publish("a-pattern-1".getBytes(), "pattern101".getBytes());
-				connection.publish("a-pattern-2".getBytes(), "pattern102".getBytes());
-				await().atMost(Duration.ofSeconds(15)).untilAsserted(() -> assertThat(patternsMessages).isEmpty());
+				connection.publish("a-pattern-0".getBytes(), "pattern200".getBytes());
+				connection.publish("a-pattern-1".getBytes(), "pattern201".getBytes());
+				connection.publish("a-pattern-2".getBytes(), "pattern202".getBytes());
+				shortAwait().untilAsserted(() -> assertThat(patternsMessages).isEmpty());
 
 				// sanity check sending msgs to channels (removal of pattern listeners did not disrupt)
 				connection.publish("a-channel-0".getBytes(), "channel100".getBytes());
 				connection.publish("a-channel-1".getBytes(), "channel101".getBytes());
-				await().atMost(Duration.ofSeconds(15)).untilAsserted(() -> {
+				shortAwait().untilAsserted(() -> {
 					assertThat(channelsMessages).containsExactly(entry("a-channel-0", "channel100"),
 							entry("a-channel-1", "channel101"));
 				});
@@ -443,10 +441,9 @@ class RedisMessageListenerContainerIntegrationTests {
 				// remove channel listener from all channel topics
 				container.removeMessageListener(channelListener);
 
-				// should receive no msgs
-				connection.publish("a-channel-0".getBytes(), "channel100".getBytes());
-				connection.publish("a-channel-1".getBytes(), "channel101".getBytes());
-				await().atMost(Duration.ofSeconds(15)).untilAsserted(() -> assertThat(channelsMessages).isEmpty());
+				connection.publish("a-channel-0".getBytes(), "channel200".getBytes());
+				connection.publish("a-channel-1".getBytes(), "channel201".getBytes());
+				shortAwait().untilAsserted(() -> assertThat(channelsMessages).isEmpty());
 			}
 		}
 		finally {
