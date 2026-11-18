@@ -16,6 +16,7 @@
 package org.springframework.data.redis.connection.jedis;
 
 import redis.clients.jedis.Jedis;
+import redis.clients.jedis.params.MigrateParams;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -416,8 +417,15 @@ class JedisClusterServerCommands implements RedisClusterServerCommands {
 		RedisClusterNode node = connection.getTopologyProvider().getTopology().lookup(target.getRequiredHost(),
 				target.getRequiredPort());
 
-		executeCommandOnSingleNode(
-				client -> client.migrate(target.getRequiredHost(), target.getRequiredPort(), key, dbIndex, timeoutToUse), node);
+		MigrateParams params = new MigrateParams();
+		if (option == MigrateOption.COPY) {
+			params.copy();
+		} else if (option == MigrateOption.REPLACE) {
+			params.replace();
+		}
+
+		executeCommandOnSingleNode(client -> client.migrate(target.getRequiredHost(), target.getRequiredPort(), dbIndex,
+				timeoutToUse, params, key), node);
 	}
 
 	private Long convertListOfStringToTime(List<@NonNull String> serverTimeInformation, TimeUnit timeUnit) {
