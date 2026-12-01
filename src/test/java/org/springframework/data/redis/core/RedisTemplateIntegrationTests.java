@@ -67,6 +67,7 @@ import org.springframework.data.redis.test.util.CollectionAwareComparator;
  * @author Chen Li
  * @author Vedran Pavic
  * @author Yordan Tsintsov
+ * @author WooSeung Kim
  */
 @ParameterizedClass
 @MethodSource("testParams")
@@ -606,6 +607,18 @@ public class RedisTemplateIntegrationTests<K, V> {
 		redisTemplate.expire(key1, Expiration.milliseconds(500));
 
 		assertThat(redisTemplate.getExpire(key1, TimeUnit.MILLISECONDS)).isGreaterThan(0L);
+	}
+
+	@Test
+	void testExpireWithUnixTimestampExpiration() {
+
+		K key1 = keyFactory.instance();
+		V value1 = valueFactory.instance();
+		redisTemplate.boundValueOps(key1).set(value1);
+		Instant deadline = Instant.now().plus(1, ChronoUnit.DAYS);
+		redisTemplate.expire(key1, Expiration.unixTimestamp(deadline.toEpochMilli(), TimeUnit.MILLISECONDS));
+
+		assertThat(redisTemplate.getExpire(key1, TimeUnit.HOURS)).isGreaterThanOrEqualTo(23L).isLessThan(25L);
 	}
 
 	@Test // GH-3114

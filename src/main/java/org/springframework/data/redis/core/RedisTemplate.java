@@ -98,6 +98,7 @@ import org.springframework.util.CollectionUtils;
  * @author Chris Bono
  * @author Yordan Tsintsov
  * @author Moritz Halbritter
+ * @author WooSeung Kim
  * @param <K> the Redis key type against which the template works (usually a String)
  * @param <V> the Redis value type against which the template works
  * @see StringRedisTemplate
@@ -764,6 +765,11 @@ public class RedisTemplate<K, V> extends RedisAccessor implements RedisOperation
 
 		byte[] rawKey = rawKey(key);
 		long rawTimeout = expiration.getExpirationTimeInMilliseconds();
+
+		if (expiration.isUnixTimestamp()) {
+			return doWithKeys(connection -> connection.pExpireAt(rawKey, rawTimeout));
+		}
+
 		return doWithKeys(connection -> connection.pExpire(rawKey, rawTimeout));
 	}
 
