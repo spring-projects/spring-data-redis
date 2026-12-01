@@ -1,5 +1,5 @@
 /*
- * Copyright 2015-present the original author or authors.
+ * Copyright 2026-present the original author or authors.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -32,17 +32,17 @@ import org.springframework.util.CollectionUtils;
 import org.springframework.util.ObjectUtils;
 
 /**
- * {@link IndexWriter} takes care of writing <a href="https://redis.io/topics/indexes">secondary index</a> structures to
- * Redis. Depending on the type of {@link IndexedData}, it uses Sets with specific names to add actually referenced keys
- * to. While doing so {@link IndexWriter} also keeps track of all indexes associated with the root types key, which
- * allows to remove the root key from all indexes in case of deletion.
+ * {@link SecondaryIndexWriter} takes care of writing <a href="https://redis.io/topics/indexes">secondary index</a>
+ * structures to Redis. Depending on the type of {@link IndexedData}, it uses Sets with specific names to add actually
+ * referenced keys to. While doing so {@link SecondaryIndexWriter} also keeps track of all indexes associated with the
+ * root types key, which allows to remove the root key from all indexes in case of deletion.
  *
  * @author Christoph Strobl
  * @author Rob Winch
  * @author Mark Paluch
  * @since 1.7
  */
-class IndexWriter {
+class SecondaryIndexWriter {
 
 	private static final byte[] SEPARATOR = ":".getBytes();
 	private static final byte[] IDX = "idx".getBytes();
@@ -51,12 +51,12 @@ class IndexWriter {
 	private final RedisConverter converter;
 
 	/**
-	 * Creates new {@link IndexWriter}.
+	 * Creates new {@link SecondaryIndexWriter}.
 	 *
 	 * @param connection must not be {@literal null}.
 	 * @param converter must not be {@literal null}.
 	 */
-	public IndexWriter(RedisConnection connection, RedisConverter converter) {
+	public SecondaryIndexWriter(RedisConnection connection, RedisConverter converter) {
 
 		Assert.notNull(connection, "RedisConnection cannot be null");
 		Assert.notNull(converter, "RedisConverter cannot be null");
@@ -95,31 +95,6 @@ class IndexWriter {
 		createOrUpdateIndexes(key, indexValues, IndexWriteMode.UPDATE);
 	}
 
-	private void createOrUpdateIndexes(Object key, @Nullable Iterable<IndexedData> indexValues,
-			IndexWriteMode writeMode) {
-
-		Assert.notNull(key, "Key must not be null");
-		if (indexValues == null) {
-			return;
-		}
-
-		byte[] binKey = toBytes(key);
-
-		if (ObjectUtils.nullSafeEquals(IndexWriteMode.UPDATE, writeMode)) {
-
-			if (indexValues.iterator().hasNext()) {
-				IndexedData data = indexValues.iterator().next();
-				if (data != null) {
-					removeKeyFromIndexes(data.getKeyspace(), binKey);
-				}
-			}
-		} else if (ObjectUtils.nullSafeEquals(IndexWriteMode.PARTIAL_UPDATE, writeMode)) {
-			removeKeyFromExistingIndexes(binKey, indexValues);
-		}
-
-		addKeyToIndexes(binKey, indexValues);
-	}
-
 	/**
 	 * Removes a key from all available indexes.
 	 *
@@ -155,6 +130,31 @@ class IndexWriter {
 		if (!potentialIndex.isEmpty()) {
 			connection.del(potentialIndex.toArray(new byte[0][]));
 		}
+	}
+
+	private void createOrUpdateIndexes(Object key, @Nullable Iterable<IndexedData> indexValues,
+			IndexWriteMode writeMode) {
+
+		Assert.notNull(key, "Key must not be null");
+		if (indexValues == null) {
+			return;
+		}
+
+		byte[] binKey = toBytes(key);
+
+		if (ObjectUtils.nullSafeEquals(IndexWriteMode.UPDATE, writeMode)) {
+
+			if (indexValues.iterator().hasNext()) {
+				IndexedData data = indexValues.iterator().next();
+				if (data != null) {
+					removeKeyFromIndexes(data.getKeyspace(), binKey);
+				}
+			}
+		} else if (ObjectUtils.nullSafeEquals(IndexWriteMode.PARTIAL_UPDATE, writeMode)) {
+			removeKeyFromExistingIndexes(binKey, indexValues);
+		}
+
+		addKeyToIndexes(binKey, indexValues);
 	}
 
 	private void removeKeyFromExistingIndexes(byte[] key, Iterable<IndexedData> indexValues) {

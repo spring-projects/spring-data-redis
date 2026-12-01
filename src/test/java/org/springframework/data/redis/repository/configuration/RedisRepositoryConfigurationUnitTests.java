@@ -20,7 +20,6 @@ import static org.mockito.Mockito.*;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.Mockito;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationContext;
@@ -156,9 +155,9 @@ public class RedisRepositoryConfigurationUnitTests {
 		public void shouldConfigureMessageListenerContainer() {
 
 			RedisKeyValueAdapter adapter = ctx.getBean("redisKeyValueAdapter", RedisKeyValueAdapter.class);
-			Object messageListenerContainer = ReflectionTestUtils.getField(adapter, "messageListenerContainer");
 
-			assertThat(Mockito.mockingDetails(messageListenerContainer).isMock()).isTrue();
+			assertThat(adapter.isRunning()).isTrue();
+			verify(ctx.getBean("myContainer", RedisMessageListenerContainer.class)).start();
 		}
 	}
 

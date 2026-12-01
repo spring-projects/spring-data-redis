@@ -220,6 +220,19 @@ public abstract class AbstractConnectionIntegrationTests {
 		verifyResults(Arrays.asList(true, true, false, true, false));
 	}
 
+	@Test
+	void applyExpirationShouldUseMillisecondsForPreciseExpiration() {
+
+		actual.add(connection.set("exp", "true"));
+		actual.add(connection.applyExpiration("exp".getBytes(), Expiration.from(Duration.ofMillis(1500)),
+				ExpirationOptions.none()));
+		actual.add(connection.pTtl("exp"));
+
+		List<Object> results = getResults();
+
+		assertThat((Long) results.get(2)).isPositive().isLessThanOrEqualTo(1500L);
+	}
+
 	@Test // DATAREDIS-1103
 	void testSetWithKeepTTL() {
 

@@ -16,8 +16,11 @@
 package org.springframework.data.redis.core.convert;
 
 import org.jspecify.annotations.Nullable;
+
+import org.springframework.data.convert.CustomConversions;
 import org.springframework.data.convert.EntityConverter;
 import org.springframework.data.mapping.model.EntityInstantiators;
+import org.springframework.data.redis.core.PartialUpdate;
 import org.springframework.data.redis.core.mapping.RedisMappingContext;
 import org.springframework.data.redis.core.mapping.RedisPersistentEntity;
 import org.springframework.data.redis.core.mapping.RedisPersistentProperty;
@@ -43,9 +46,25 @@ public interface RedisConverter
 	IndexResolver getIndexResolver();
 
 	/**
+	 * @return the custom conversions assosciated with this converter.
+	 */
+	CustomConversions getCustomConversions();
+
+	/**
+	 * @return
+	 */
+	RedisDocumentTypeMapper getTypeMapper();
+
+	/**
 	 * @return the configured {@link EntityInstantiators}.
 	 * @since 3.2.4
 	 */
 	EntityInstantiators getEntityInstantiators();
+
+	<R> R readDocument(Class<R> type, RedisDocument source);
+
+	void writeDocument(@Nullable Object source, RedisDocument sink);
+
+	<T> PartialUpdate<T> writeUpdate(PartialUpdate<T> update);
 
 }

@@ -22,87 +22,89 @@ import static org.mockito.Mockito.*;
 import java.util.ArrayList;
 import java.util.List;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
-import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 
-import org.springframework.core.convert.ConversionService;
+import org.springframework.data.keyvalue.core.KeyValueAdapter;
 import org.springframework.data.redis.connection.Message;
-import org.springframework.data.redis.core.convert.RedisConverter;
+import org.springframework.data.redis.core.RedisKeyValueExpirations.MappingExpirationListener;
+import org.springframework.data.redis.core.convert.MappingRedisConverter;
+import org.springframework.data.redis.core.mapping.RedisMappingContext;
 import org.springframework.data.redis.listener.RedisMessageListenerContainer;
 
 /**
  * @author Lucian Torje
  * @author Christoph Strobl
+ * @author Mark Paluch
  */
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
 class MappingExpirationListenerTest {
 
-	@Mock private RedisOperations<?, ?> redisOperations;
-	@Mock private RedisConverter redisConverter;
 	@Mock private RedisMessageListenerContainer listenerContainer;
 	@Mock private Message message;
+	@Mock private ExpiringAdapter adapter;
 
-	private RedisKeyValueAdapter.MappingExpirationListener listener;
+	private final List<Object> events = new ArrayList<>();
+	private MappingExpirationListener listener;
+
+	@BeforeEach
+	void setUp() {
+
+		MappingRedisConverter converter = new MappingRedisConverter(new RedisMappingContext());
+		converter.afterPropertiesSet();
+
+		listener = new MappingExpirationListener(listenerContainer, keyspace -> adapter, converter.getConversionService());
+		listener.setApplicationEventPublisher(events::add);
+	}
 
 	@Test // GH-2954
 	void testOnNonKeyExpiration() {
 
-		byte[] key = "testKey".getBytes();
-		when(message.getBody()).thenReturn(key);
-		listener = new RedisKeyValueAdapter.MappingExpirationListener(listenerContainer, redisOperations, redisConverter,
-				RedisKeyValueAdapter.ShadowCopy.ON);
+		when(message.getBody()).thenReturn("testKey".getBytes());
 
 		listener.onMessage(message, null);
 
-		verify(redisOperations, times(0)).execute(any(RedisCallback.class));
+		verify(adapter, never()).handleExpired(any(), any());
+		assertThat(events).isEmpty();
 	}
 
 	@Test // GH-2954
-	void testOnValidKeyExpirationWithShadowCopiesDisabled() {
+	void testOnValidKeyExpirationWithoutShadowCopy() {
 
-		List<Object> eventList = new ArrayList<>();
+		when(message.getBody()).thenReturn("abc:testKey".getBytes());
 
-		byte[] key = "abc:testKey".getBytes();
-		when(message.getBody()).thenReturn(key);
-
-		listener = new RedisKeyValueAdapter.MappingExpirationListener(listenerContainer, redisOperations, redisConverter,
-				RedisKeyValueAdapter.ShadowCopy.OFF);
-		listener.setApplicationEventPublisher(eventList::add);
 		listener.onMessage(message, null);
 
-		verify(redisOperations, times(1)).execute(any(RedisCallback.class));
-		assertThat(eventList).hasSize(1);
-		assertThat(eventList.get(0)).isInstanceOf(RedisKeyExpiredEvent.class);
-		assertThat(((RedisKeyExpiredEvent) (eventList.get(0))).getKeyspace()).isEqualTo("abc");
-		assertThat(((RedisKeyExpiredEvent) (eventList.get(0))).getId()).isEqualTo("testKey".getBytes());
+		verify(adapter).handleExpired("abc", "testKey");
+		assertThat(events).hasSize(1);
+		RedisKeyExpiredEvent<?> event = (RedisKeyExpiredEvent<?>) events.get(0);
+		assertThat(event.getKeyspace()).isEqualTo("abc");
+		assertThat(event.getId()).isEqualTo("testKey".getBytes());
+		assertThat(event.getValue()).isNull();
 	}
 
 	@Test // GH-2954
-	void testOnValidKeyExpirationWithShadowCopiesEnabled() {
+	void testOnValidKeyExpirationWithShadowCopy() {
 
-		ConversionService conversionService = Mockito.mock(ConversionService.class);
-		List<Object> eventList = new ArrayList<>();
+		Object expired = new Object();
+		when(message.getBody()).thenReturn("abc:testKey".getBytes());
+		when(adapter.handleExpired("abc", "testKey")).thenReturn(expired);
 
-		byte[] key = "abc:testKey".getBytes();
-		when(message.getBody()).thenReturn(key);
-		when(redisConverter.getConversionService()).thenReturn(conversionService);
-		when(conversionService.convert(any(), eq(byte[].class))).thenReturn("foo".getBytes());
-
-		listener = new RedisKeyValueAdapter.MappingExpirationListener(listenerContainer, redisOperations, redisConverter,
-				RedisKeyValueAdapter.ShadowCopy.ON);
-		listener.setApplicationEventPublisher(eventList::add);
 		listener.onMessage(message, null);
 
-		verify(redisOperations, times(2)).execute(any(RedisCallback.class)); // delete entry in index, delete phantom key
-		assertThat(eventList).hasSize(1);
-		assertThat(eventList.get(0)).isInstanceOf(RedisKeyExpiredEvent.class);
-		assertThat(((RedisKeyExpiredEvent) (eventList.get(0))).getKeyspace()).isEqualTo("abc");
-		assertThat(((RedisKeyExpiredEvent) (eventList.get(0))).getId()).isEqualTo("testKey".getBytes());
+		assertThat(events).hasSize(1);
+		RedisKeyExpiredEvent<?> event = (RedisKeyExpiredEvent<?>) events.get(0);
+		assertThat(event.getKeyspace()).isEqualTo("abc");
+		assertThat(event.getId()).isEqualTo("testKey".getBytes());
+		assertThat(event.getValue()).isSameAs(expired);
 	}
+
+	interface ExpiringAdapter extends KeyValueAdapter, ExpiredObjectHandler {}
+
 }

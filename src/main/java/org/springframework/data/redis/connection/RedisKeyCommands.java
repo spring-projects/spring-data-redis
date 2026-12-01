@@ -226,9 +226,9 @@ public interface RedisKeyCommands {
 		if (ObjectUtils.nullSafeEquals(ExpirationOptions.none(), options)) {
 			if (expiration.isPrecise()) {
 				if (expiration.isUnixTimestamp()) {
-					return expireAt(key, expiration.getExpirationTimeInMilliseconds());
+					return pExpireAt(key, expiration.getExpirationTimeInMilliseconds());
 				}
-				return expire(key, expiration.getExpirationTimeInMilliseconds());
+				return pExpire(key, expiration.getExpirationTimeInMilliseconds());
 			}
 			if (expiration.isUnixTimestamp()) {
 				return expireAt(key, expiration.getExpirationTimeInSeconds());
@@ -238,10 +238,10 @@ public interface RedisKeyCommands {
 
 		if (expiration.isPrecise()) {
 			if (expiration.isUnixTimestamp()) {
-				return expireAt(key, expiration.getExpirationTimeInMilliseconds(), options.getCondition());
+				return pExpireAt(key, expiration.getExpirationTimeInMilliseconds(), options.getCondition());
 			}
 
-			return expire(key, expiration.getExpirationTimeInMilliseconds(), options.getCondition());
+			return pExpire(key, expiration.getExpirationTimeInMilliseconds(), options.getCondition());
 		}
 
 		if (expiration.isUnixTimestamp()) {

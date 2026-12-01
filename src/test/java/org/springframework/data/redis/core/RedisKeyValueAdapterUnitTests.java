@@ -17,25 +17,22 @@ package org.springframework.data.redis.core;
 
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
-import static org.springframework.test.util.ReflectionTestUtils.*;
 
-import java.util.Arrays;
-import java.util.Collections;
-import java.util.LinkedHashSet;
+import java.util.Map;
 import java.util.Properties;
-import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
-import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 
 import org.springframework.data.annotation.Id;
+import org.springframework.data.redis.connection.DataType;
 import org.springframework.data.redis.connection.RedisConnection;
 import org.springframework.data.redis.connection.SubscriptionListener;
 import org.springframework.data.redis.connection.jedis.JedisConnectionFactory;
@@ -47,7 +44,7 @@ import org.springframework.data.redis.core.convert.RedisData;
 import org.springframework.data.redis.core.convert.SimpleIndexedPropertyValue;
 import org.springframework.data.redis.core.index.IndexConfiguration;
 import org.springframework.data.redis.core.mapping.RedisMappingContext;
-import org.springframework.data.redis.listener.KeyExpirationEventMessageListener;
+import org.springframework.data.redis.test.connection.MockRedisConnection;
 
 /**
  * Unit tests for {@link RedisKeyValueAdapter}.
@@ -116,36 +113,6 @@ class RedisKeyValueAdapterUnitTests {
 		verify(jedisConnectionFactoryMock, never()).destroy();
 	}
 
-	@Test // DATAREDIS-512, DATAREDIS-530
-	void putShouldRemoveExistingIndexValuesWhenUpdating() {
-
-		RedisData rd = new RedisData(Bucket.newBucketFromStringMap(Collections.singletonMap("_id", "1")));
-		rd.addIndexedData(new SimpleIndexedPropertyValue("persons", "firstname", "rand"));
-
-		when(redisConnectionMock.sMembers(Mockito.any(byte[].class)))
-				.thenReturn(new LinkedHashSet<>(Arrays.asList("persons:firstname:rand".getBytes())));
-		when(redisConnectionMock.del((byte[][]) any())).thenReturn(1L);
-
-		adapter.put("1", rd, "persons");
-
-		verify(redisConnectionMock, times(1)).sRem(Mockito.any(byte[].class), Mockito.any(byte[].class));
-	}
-
-	@Test // DATAREDIS-512
-	void putShouldNotTryToRemoveExistingIndexValuesWhenInsertingNew() {
-
-		RedisData rd = new RedisData(Bucket.newBucketFromStringMap(Collections.singletonMap("_id", "1")));
-		rd.addIndexedData(new SimpleIndexedPropertyValue("persons", "firstname", "rand"));
-
-		when(redisConnectionMock.sMembers(Mockito.any(byte[].class)))
-				.thenReturn(new LinkedHashSet<>(Arrays.asList("persons:firstname:rand".getBytes())));
-		when(redisConnectionMock.del((byte[][]) any())).thenReturn(0L);
-
-		adapter.put("1", rd, "persons");
-
-		verify(redisConnectionMock, never()).sRem(Mockito.any(byte[].class), (byte[][]) any());
-	}
-
 	@Test // DATAREDIS-491
 	void shouldInitKeyExpirationListenerOnStartup() throws Exception {
 
@@ -156,9 +123,7 @@ class RedisKeyValueAdapterUnitTests {
 		adapter.afterPropertiesSet();
 		adapter.start();
 
-		KeyExpirationEventMessageListener listener = ((AtomicReference<KeyExpirationEventMessageListener>) getField(adapter,
-				"expirationListener")).get();
-		assertThat(listener).isNotNull();
+		assertThat(adapter.getExpirations().getExpirationListener()).isNotNull();
 	}
 
 	@Test // GH-2957
@@ -172,12 +137,10 @@ class RedisKeyValueAdapterUnitTests {
 		adapter.start();
 		adapter.stop();
 
-		assertThat(((AtomicReference<KeyExpirationEventMessageListener>) getField(adapter, "expirationListener")).get())
-				.isNull();
+		assertThat(adapter.getExpirations().getExpirationListener()).isNull();
 
 		adapter.start();
-		assertThat(((AtomicReference<KeyExpirationEventMessageListener>) getField(adapter, "expirationListener")).get())
-				.isNotNull();
+		assertThat(adapter.getExpirations().getExpirationListener()).isNotNull();
 	}
 
 	@Test // DATAREDIS-491
@@ -189,19 +152,15 @@ class RedisKeyValueAdapterUnitTests {
 		adapter.setEnableKeyspaceEvents(EnableKeyspaceEvents.ON_DEMAND);
 		adapter.afterPropertiesSet();
 
-		KeyExpirationEventMessageListener listener = ((AtomicReference<KeyExpirationEventMessageListener>) getField(adapter,
-				"expirationListener")).get();
-		assertThat(listener).isNull();
+		assertThat(adapter.getExpirations().getExpirationListener()).isNull();
 
 		adapter.put("should-NOT-start-listener", new WithoutTimeToLive(), "keyspace");
 
-		listener = ((AtomicReference<KeyExpirationEventMessageListener>) getField(adapter, "expirationListener")).get();
-		assertThat(listener).isNull();
+		assertThat(adapter.getExpirations().getExpirationListener()).isNull();
 
 		adapter.put("should-start-listener", new WithTimeToLive(), "keyspace");
 
-		listener = ((AtomicReference<KeyExpirationEventMessageListener>) getField(adapter, "expirationListener")).get();
-		assertThat(listener).isNotNull();
+		assertThat(adapter.getExpirations().getExpirationListener()).isNotNull();
 	}
 
 	@Test // DATAREDIS-491
@@ -212,19 +171,56 @@ class RedisKeyValueAdapterUnitTests {
 		adapter = new RedisKeyValueAdapter(template, context);
 		adapter.afterPropertiesSet();
 
-		KeyExpirationEventMessageListener listener = ((AtomicReference<KeyExpirationEventMessageListener>) getField(adapter,
-				"expirationListener")).get();
-		assertThat(listener).isNull();
+		assertThat(adapter.getExpirations().getExpirationListener()).isNull();
 
 		adapter.put("should-NOT-start-listener", new WithoutTimeToLive(), "keyspace");
 
-		listener = ((AtomicReference<KeyExpirationEventMessageListener>) getField(adapter, "expirationListener")).get();
-		assertThat(listener).isNull();
+		assertThat(adapter.getExpirations().getExpirationListener()).isNull();
 
 		adapter.put("should-start-listener", new WithTimeToLive(), "keyspace");
 
-		listener = ((AtomicReference<KeyExpirationEventMessageListener>) getField(adapter, "expirationListener")).get();
-		assertThat(listener).isNull();
+		assertThat(adapter.getExpirations().getExpirationListener()).isNull();
+	}
+
+	@Nested
+	class Put {
+
+		final MockRedisConnection connection = MockRedisConnection.create();
+		final RedisData person = new RedisData(Bucket.newBucketFromStringMap(Map.of("firstname", "rand")));
+
+		@BeforeEach
+		void setUp() {
+
+			when(jedisConnectionFactoryMock.getConnection()).thenReturn(connection);
+			person.setKeyspace("persons");
+			person.addIndexedData(new SimpleIndexedPropertyValue("persons", "firstname", "rand"));
+			connection.whenCommand("HMSET persons:1 firstname rand").thenReturn(null);
+			connection.whenCommand("SADD").thenReturn(1L);
+		}
+
+		@Test // DATAREDIS-512, DATAREDIS-530
+		void removesOldIndexEntryOnUpdate() {
+
+			connection.whenCommand("DEL persons:1").thenReturn(1L);
+			connection.whenCommand("SMEMBERS persons:1:idx").thenReturnSet("persons:firstname:mat");
+			connection.whenCommand("TYPE persons:firstname:mat").thenReturn(DataType.SET);
+			connection.whenCommand("SREM persons:firstname:mat 1").thenReturn(1L);
+			connection.whenCommand("DEL persons:1:idx").thenReturn(1L);
+
+			adapter.put("1", person, "persons");
+
+			assertThat(connection).containsOnlyOnce("SREM persons:firstname:mat 1");
+		}
+
+		@Test // DATAREDIS-512
+		void skipsIndexRemovalOnInsert() {
+
+			connection.whenCommand("DEL persons:1").thenReturn(0L);
+
+			adapter.put("1", person, "persons");
+
+			assertThat(connection).doesNotContain("SREM");
+		}
 	}
 
 	static class WithoutTimeToLive {

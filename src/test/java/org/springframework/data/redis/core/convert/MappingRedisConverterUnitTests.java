@@ -33,6 +33,7 @@ import java.util.*;
 import java.util.stream.Stream;
 
 import org.assertj.core.api.InstanceOfAssertFactories;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -43,6 +44,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import org.springframework.core.convert.converter.Converter;
+import org.springframework.data.annotation.Id;
 import org.springframework.data.convert.ReadingConverter;
 import org.springframework.data.convert.WritingConverter;
 import org.springframework.data.mapping.MappingException;
@@ -75,10 +77,15 @@ class MappingRedisConverterUnitTests {
 	@BeforeEach
 	void setUp() {
 
-		converter = new MappingRedisConverter(new RedisMappingContext(), null, resolverMock);
+		converter = createConverter(new RedisMappingContext(), null, resolverMock);
 		converter.afterPropertiesSet();
 
 		rand = new Person();
+	}
+
+	MappingRedisConverter createConverter(@Nullable RedisMappingContext mappingContext,
+			@Nullable IndexResolver indexResolver, @Nullable ReferenceResolver referenceResolver) {
+		return new MappingRedisConverter(mappingContext, indexResolver, referenceResolver);
 	}
 
 	@Test // DATAREDIS-425
@@ -89,10 +96,31 @@ class MappingRedisConverterUnitTests {
 	@Test // DATAREDIS-543
 	void writeSkipsTypeHintIfConfigured() {
 
-		converter = new MappingRedisConverter(new RedisMappingContext(), null, resolverMock);
+		converter = createConverter(new RedisMappingContext(), null, resolverMock);
 		converter.afterPropertiesSet();
 
 		assertThat(write(rand)).containingTypeHint("_class", Person.class);
+	}
+
+	@Test
+	void writeAndReadShouldConsiderCustomTypeKey() {
+
+		converter = new MappingRedisConverter(new RedisMappingContext(), null, resolverMock,
+				new DefaultRedisTypeMapper("_custom"));
+		converter.afterPropertiesSet();
+
+		TaVeren perrin = new TaVeren();
+		perrin.firstname = "perrin";
+
+		TaVeren mat = new TaVeren();
+		mat.firstname = "mat";
+		mat.coworkers = Collections.singletonList(perrin);
+
+		RedisData data = new RedisData();
+		converter.write(mat, data);
+
+		assertThat(data.getBucket().asMap()).containsKeys("_custom", "coworkers.[0]._custom").doesNotContainKey("_class");
+		assertThat(converter.read(Person.class, data)).isInstanceOf(TaVeren.class);
 	}
 
 	@Test // DATAREDIS-425
@@ -1010,7 +1038,7 @@ class MappingRedisConverterUnitTests {
 		RedisMappingContext mappingContext = new RedisMappingContext();
 		mappingContext.setSimpleTypeHolder(customConversions.getSimpleTypeHolder());
 
-		this.converter = new MappingRedisConverter(mappingContext, null, resolverMock);
+		this.converter = createConverter(mappingContext, null, resolverMock);
 		this.converter.setCustomConversions(customConversions);
 		this.converter.afterPropertiesSet();
 
@@ -1030,7 +1058,7 @@ class MappingRedisConverterUnitTests {
 		RedisMappingContext mappingContext = new RedisMappingContext();
 		mappingContext.setSimpleTypeHolder(customConversions.getSimpleTypeHolder());
 
-		this.converter = new MappingRedisConverter(mappingContext, null, resolverMock);
+		this.converter = createConverter(mappingContext, null, resolverMock);
 		this.converter.setCustomConversions(customConversions);
 		this.converter.afterPropertiesSet();
 
@@ -1045,7 +1073,7 @@ class MappingRedisConverterUnitTests {
 	@Test // DATAREDIS-425
 	void writeShouldHonorIndexOnCustomConversionForNestedType() {
 
-		this.converter = new MappingRedisConverter(null, null, resolverMock);
+		this.converter = createConverter(null, null, resolverMock);
 		this.converter
 				.setCustomConversions(new RedisCustomConversions(Collections.singletonList(new AddressToBytesConverter())));
 		this.converter.afterPropertiesSet();
@@ -1061,7 +1089,7 @@ class MappingRedisConverterUnitTests {
 	@Test // DATAREDIS-425
 	void writeShouldHonorIndexAnnotationsOnWhenCustomConversionOnNestedype() {
 
-		this.converter = new MappingRedisConverter(new RedisMappingContext(), null, resolverMock);
+		this.converter = createConverter(new RedisMappingContext(), null, resolverMock);
 		this.converter
 				.setCustomConversions(new RedisCustomConversions(Collections.singletonList(new AddressToBytesConverter())));
 		this.converter.afterPropertiesSet();
@@ -1077,7 +1105,7 @@ class MappingRedisConverterUnitTests {
 	@Test // DATAREDIS-425
 	void readShouldHonorCustomConversionOnRootType() {
 
-		this.converter = new MappingRedisConverter(null, null, resolverMock);
+		this.converter = createConverter(null, null, resolverMock);
 		this.converter
 				.setCustomConversions(new RedisCustomConversions(Collections.singletonList(new BytesToAddressConverter())));
 		this.converter.afterPropertiesSet();
@@ -1094,7 +1122,7 @@ class MappingRedisConverterUnitTests {
 	@Test // DATAREDIS-425
 	void readShouldHonorCustomConversionOnNestedType() {
 
-		this.converter = new MappingRedisConverter(new RedisMappingContext(), null, resolverMock);
+		this.converter = createConverter(new RedisMappingContext(), null, resolverMock);
 		this.converter
 				.setCustomConversions(new RedisCustomConversions(Collections.singletonList(new BytesToAddressConverter())));
 		this.converter.afterPropertiesSet();
@@ -1112,7 +1140,7 @@ class MappingRedisConverterUnitTests {
 	@Test // DATAREDIS-544
 	void readShouldHonorCustomConversionOnNestedTypeViaConstructorCreation() {
 
-		this.converter = new MappingRedisConverter(new RedisMappingContext(), null, resolverMock);
+		this.converter = createConverter(new RedisMappingContext(), null, resolverMock);
 		this.converter
 				.setCustomConversions(new RedisCustomConversions(Collections.singletonList(new BytesToAddressConverter())));
 		this.converter.afterPropertiesSet();
@@ -1150,7 +1178,7 @@ class MappingRedisConverterUnitTests {
 	@Test // DATAREDIS-425
 	void writeShouldConsiderMapConvertersForRootType() {
 
-		this.converter = new MappingRedisConverter(new RedisMappingContext(), null, resolverMock);
+		this.converter = createConverter(new RedisMappingContext(), null, resolverMock);
 		this.converter
 				.setCustomConversions(new RedisCustomConversions(Collections.singletonList(new SpeciesToMapConverter())));
 		this.converter.afterPropertiesSet();
@@ -1166,7 +1194,7 @@ class MappingRedisConverterUnitTests {
 	@Test // DATAREDIS-425
 	void writeShouldConsiderMapConvertersForNestedType() {
 
-		this.converter = new MappingRedisConverter(null, null, resolverMock);
+		this.converter = createConverter(null, null, resolverMock);
 		this.converter
 				.setCustomConversions(new RedisCustomConversions(Collections.singletonList(new SpeciesToMapConverter())));
 		this.converter.afterPropertiesSet();
@@ -1180,7 +1208,7 @@ class MappingRedisConverterUnitTests {
 	@Test // DATAREDIS-425
 	void readShouldConsiderMapConvertersForRootType() {
 
-		this.converter = new MappingRedisConverter(new RedisMappingContext(), null, resolverMock);
+		this.converter = createConverter(new RedisMappingContext(), null, resolverMock);
 		this.converter
 				.setCustomConversions(new RedisCustomConversions(Collections.singletonList(new MapToSpeciesConverter())));
 		this.converter.afterPropertiesSet();
@@ -1193,10 +1221,27 @@ class MappingRedisConverterUnitTests {
 		assertThat(target.name).isEqualTo("trolloc");
 	}
 
+	@Test
+	void readShouldApplyIdAfterMapConversionForRootType() {
+
+		this.converter = createConverter(new RedisMappingContext(), null, resolverMock);
+		this.converter.setCustomConversions(
+				new RedisCustomConversions(Collections.singletonList(new MapToIdentifiableSpeciesConverter())));
+		this.converter.afterPropertiesSet();
+
+		RedisData data = new RedisData(Bucket.newBucketFromStringMap(Collections.singletonMap("species-name", "trolloc")));
+		data.setId("42");
+
+		IdentifiableSpecies target = converter.read(IdentifiableSpecies.class, data);
+
+		assertThat(target.id).isEqualTo("42");
+		assertThat(target.name).isEqualTo("trolloc");
+	}
+
 	@Test // DATAREDIS-425
 	void readShouldConsiderMapConvertersForNestedType() {
 
-		this.converter = new MappingRedisConverter(null, null, resolverMock);
+		this.converter = createConverter(null, null, resolverMock);
 		this.converter
 				.setCustomConversions(new RedisCustomConversions(Collections.singletonList(new MapToSpeciesConverter())));
 		this.converter.afterPropertiesSet();
@@ -1213,7 +1258,7 @@ class MappingRedisConverterUnitTests {
 	@Test // DATAREDIS-425
 	void writeShouldConsiderMapConvertersInsideLists() {
 
-		this.converter = new MappingRedisConverter(new RedisMappingContext(), null, resolverMock);
+		this.converter = createConverter(new RedisMappingContext(), null, resolverMock);
 		this.converter
 				.setCustomConversions(new RedisCustomConversions(Collections.singletonList(new SpeciesToMapConverter())));
 		this.converter.afterPropertiesSet();
@@ -1233,7 +1278,7 @@ class MappingRedisConverterUnitTests {
 	@Test // DATAREDIS-425
 	void readShouldConsiderMapConvertersForValuesInList() {
 
-		this.converter = new MappingRedisConverter(null, null, resolverMock);
+		this.converter = createConverter(null, null, resolverMock);
 		this.converter
 				.setCustomConversions(new RedisCustomConversions(Collections.singletonList(new MapToSpeciesConverter())));
 		this.converter.afterPropertiesSet();
@@ -1717,7 +1762,7 @@ class MappingRedisConverterUnitTests {
 	@Test // DATAREDIS-471
 	void writeShouldWritePartialUpdatePathWithRegisteredCustomConversionCorrectly() {
 
-		this.converter = new MappingRedisConverter(null, null, resolverMock);
+		this.converter = createConverter(null, null, resolverMock);
 		this.converter
 				.setCustomConversions(new RedisCustomConversions(Collections.singletonList(new AddressToBytesConverter())));
 		this.converter.afterPropertiesSet();
@@ -1887,7 +1932,7 @@ class MappingRedisConverterUnitTests {
 	@Test // DATAREDIS-911
 	void writeEntityWithCustomConverter() {
 
-		this.converter = new MappingRedisConverter(null, null, resolverMock);
+		this.converter = createConverter(null, null, resolverMock);
 		this.converter
 				.setCustomConversions(new RedisCustomConversions(Collections.singletonList(new AccountInfoToBytesConverter())));
 		this.converter.afterPropertiesSet();
@@ -1903,7 +1948,7 @@ class MappingRedisConverterUnitTests {
 	@Test // DATAREDIS-911
 	void readEntityWithCustomConverter() {
 
-		this.converter = new MappingRedisConverter(null, null, resolverMock);
+		this.converter = createConverter(null, null, resolverMock);
 		this.converter
 				.setCustomConversions(new RedisCustomConversions(Collections.singletonList(new BytesToAccountInfoConverter())));
 		this.converter.afterPropertiesSet();
@@ -2078,6 +2123,24 @@ class MappingRedisConverterUnitTests {
 				species.alsoKnownAs = Arrays.asList(StringUtils
 						.commaDelimitedListToStringArray(new String(source.get("species-nicknames"), Charset.forName("UTF-8"))));
 			}
+			return species;
+		}
+	}
+
+	static class IdentifiableSpecies {
+
+		@Id String id;
+		String name;
+	}
+
+	@ReadingConverter
+	static class MapToIdentifiableSpeciesConverter implements Converter<Map<String, byte[]>, IdentifiableSpecies> {
+
+		@Override
+		public IdentifiableSpecies convert(Map<String, byte[]> source) {
+
+			IdentifiableSpecies species = new IdentifiableSpecies();
+			species.name = new String(source.get("species-name"), StandardCharsets.UTF_8);
 			return species;
 		}
 	}

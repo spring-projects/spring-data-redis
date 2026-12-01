@@ -17,9 +17,6 @@ package org.springframework.data.redis.core.convert;
 
 import java.lang.reflect.Array;
 import java.util.*;
-import java.util.Map.Entry;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 import org.jspecify.annotations.Nullable;
 
@@ -35,8 +32,8 @@ import org.springframework.data.mapping.AssociationHandler;
 import org.springframework.data.mapping.InstanceCreatorMetadata;
 import org.springframework.data.mapping.MappingException;
 import org.springframework.data.mapping.PersistentPropertyAccessor;
-import org.springframework.data.mapping.PersistentPropertyPath;
 import org.springframework.data.mapping.PropertyHandler;
+import org.springframework.data.mapping.model.ConvertingPropertyAccessor;
 import org.springframework.data.mapping.model.EntityInstantiator;
 import org.springframework.data.mapping.model.EntityInstantiators;
 import org.springframework.data.mapping.model.PersistentEntityParameterValueProvider;
@@ -53,8 +50,6 @@ import org.springframework.data.util.ProxyUtils;
 import org.springframework.util.Assert;
 import org.springframework.util.ClassUtils;
 import org.springframework.util.CollectionUtils;
-import org.springframework.util.ObjectUtils;
-import org.springframework.util.StringUtils;
 
 /**
  * {@link RedisConverter} implementation creating flat binary map structure out of a given domain type. Considers
@@ -110,8 +105,9 @@ public class MappingRedisConverter implements RedisConverter, InitializingBean {
 	private final RedisMappingContext mappingContext;
 	private final GenericConversionService conversionService;
 	private final EntityInstantiators entityInstantiators;
-	private final RedisTypeMapper typeMapper;
+	private final RedisDocumentTypeMapper documentTypeMapper;
 	private final Comparator<String> listKeyComparator = Comparator.nullsFirst(NaturalOrderingKeyComparator.INSTANCE);
+	private final SimpleRedisHashDialect hashDialect;
 
 	private IndexResolver indexResolver;
 	private @Nullable ReferenceResolver referenceResolver;
@@ -156,63 +152,217 @@ public class MappingRedisConverter implements RedisConverter, InitializingBean {
 		this.entityInstantiators = new EntityInstantiators();
 		this.conversionService = new DefaultConversionService();
 		this.customConversions = new RedisCustomConversions();
-		this.typeMapper = typeMapper != null ? typeMapper
-				: new DefaultRedisTypeMapper(DefaultRedisTypeMapper.DEFAULT_TYPE_KEY, this.mappingContext);
+		this.documentTypeMapper = typeMapper != null ? new RedisTypeMapperAdapter(typeMapper)
+				: new DefaultRedisDocumentTypeMapper(DefaultRedisDocumentTypeMapper.DEFAULT_TYPE_KEY, this.mappingContext);
 
 		this.indexResolver = indexResolver != null ? indexResolver : new PathIndexResolver(this.mappingContext);
 		this.referenceResolver = referenceResolver;
+		this.hashDialect = new SimpleRedisHashDialect(this.mappingContext, this.conversionService, this.documentTypeMapper,
+				this.customConversions);
 	}
 
 	@Override
-	@SuppressWarnings({ "unchecked", "NullAway" })
+	public CustomConversions getCustomConversions() {
+		return customConversions;
+	}
+
+	@Override
+	public RedisDocumentTypeMapper getTypeMapper() {
+		return documentTypeMapper;
+	}
+
+	// TODO: Candidate for removal, we should move HashDialects out of the converter.
+	@Override
+	@SuppressWarnings("NullAway")
 	public <R> R read(Class<R> type, RedisData source) {
 
-		TypeInformation<?> readType = typeMapper.readType(source.getBucket().getPath(), TypeInformation.of(type));
+		R result = readDocument(type, hashDialect.read(type, source.getBucket()));
 
-		return readType.isCollectionLike()
-				? (R) readCollectionOrArray("", readType.getType(), Object.class, source.getBucket())
-				: doReadInternal("", type, source);
+		if (result == null || source.getId() == null
+				|| !customConversions.hasCustomReadTarget(Map.class, result.getClass())) {
+			return result;
+		}
 
+		RedisPersistentEntity<?> entity = mappingContext.getPersistentEntity(result.getClass());
+
+		if (entity == null || !entity.hasIdProperty()) {
+			return result;
+		}
+
+		PersistentPropertyAccessor<R> accessor = new ConvertingPropertyAccessor<>(entity.getPropertyAccessor(result),
+				conversionService);
+		accessor.setProperty(entity.getRequiredIdProperty(), source.getId());
+
+		return accessor.getBean();
 	}
 
-	private <R> @Nullable R readInternal(String path, Class<R> type, RedisData source) {
-		return source.getBucket().isEmpty() ? null : doReadInternal(path, type, source);
+	@Override
+	public void write(@Nullable Object source, RedisData sink) {
+
+		if (source instanceof PartialUpdate<?> update) {
+			writeUpdate(update, sink);
+			return;
+		}
+
+		RedisDocument document = RedisDocument.create();
+		writeDocument(source, document);
+		hashDialect.write(document, sink.getBucket());
+		writeEnvelope(source, sink);
 	}
+
+	private void writeUpdate(PartialUpdate<?> update, RedisData sink) {
+
+		writeEnvelope(update.getValue(), sink);
+		hashDialect.write(writeUpdate(update), sink.getBucket());
+
+		RedisPersistentEntity<?> entity = mappingContext.getRequiredPersistentEntity(update.getTarget());
+
+		if (update.isRefreshTtl() && !update.getPropertyUpdates().isEmpty()) {
+
+			Long ttl = entity.getTimeToLiveAccessor().getTimeToLive(update);
+			if (ttl != null && ttl > 0) {
+				sink.setTimeToLive(ttl);
+			}
+		}
+
+		for (PropertyUpdate propertyUpdate : update.getPropertyUpdates()) {
+
+			if (UpdateCommand.SET.equals(propertyUpdate.getCmd())) {
+				writeIndexes(entity.getRequiredKeySpace(), update.getTarget(), propertyUpdate, sink);
+			}
+		}
+	}
+
+	private void writeIndexes(String keyspace, Class<?> target, PropertyUpdate propertyUpdate, RedisData sink) {
+
+		String path = propertyUpdate.getPropertyPath();
+		RedisPersistentProperty property = getPropertyForPath(path, target);
+
+		if (property == null || property.isAssociation() || (property.isCollectionLike() && !isByteArray(property))
+				|| property.isMap()) {
+			return;
+		}
+
+		Set<IndexedData> data = indexResolver.resolveIndexesFor(keyspace, path, property.getTypeInformation(),
+				propertyUpdate.getValue());
+
+		if (data.isEmpty()) {
+			data = indexResolver.resolveIndexesFor(keyspace, path, property.getOwner().getTypeInformation(),
+					propertyUpdate.getValue());
+		}
+
+		sink.addIndexedData(data);
+	}
+
+	/**
+	 * Write keyspace, identifier, time to live and indexes of the given {@code source} entity to {@link RedisData}.
+	 */
+	@SuppressWarnings("NullAway")
+	void writeEnvelope(@Nullable Object source, RedisData sink) {
+
+		if (source == null || source instanceof Collection) {
+			return;
+		}
+
+		RedisPersistentEntity<?> entity = mappingContext.getPersistentEntity(source.getClass());
+
+		if (entity == null) {
+			return;
+		}
+
+		sink.setKeyspace(entity.getRequiredKeySpace());
+
+		Object identifier = entity.getIdentifierAccessor(source).getIdentifier();
+
+		if (identifier != null) {
+			sink.setId(conversionService.convert(identifier, String.class));
+		}
+
+		Long ttl = entity.getTimeToLiveAccessor().getTimeToLive(source);
+		if (ttl != null && ttl > 0) {
+			sink.setTimeToLive(ttl);
+		}
+
+		for (IndexedData indexedData : indexResolver.resolveIndexesFor(entity.getTypeInformation(), source)) {
+			sink.addIndexedData(indexedData);
+		}
+	}
+
+	static Class<?> getCollectionTargetType(Collection<?> collection) {
+
+		if (collection instanceof List) {
+			return List.class;
+		}
+
+		if (collection instanceof Set) {
+			return collection instanceof EnumSet<?> ? EnumSet.class : Set.class;
+		}
+
+		return Collection.class;
+	}
+
+
+
+	@SuppressWarnings("NullAway")
+	private @Nullable String mapMapKey(Object key) {
+
+		if (conversionService.canConvert(key.getClass(), byte[].class)) {
+			return new String(conversionService.convert(key, byte[].class));
+		}
+
+		return conversionService.convert(key, String.class);
+	}
+
+	/**
+	 * Read the given {@link RedisDocument} into an object of the given {@code type}. The document does not carry
+	 * identifier and time to live. These are only materialized if present as document values.
+	 *
+	 * @param type the type to read, must not be {@literal null}.
+	 * @param source the document to read from, must not be {@literal null}.
+	 * @return the materialized object.
+	 * @since 4.3
+	 */
+	@SuppressWarnings({ "unchecked", "NullAway" })
+	public <R> R readDocument(Class<R> type, RedisDocument source) {
+
+		TypeInformation<?> readType = documentTypeMapper.readType(source, TypeInformation.of(type));
+
+		if (readType.isCollectionLike()) {
+
+			List<String> keys = new ArrayList<>(source.keySet());
+			keys.removeIf(documentTypeMapper::isTypeKey);
+			keys.sort(listKeyComparator);
+
+			List<Object> values = new ArrayList<>(keys.size());
+			keys.forEach(key -> values.add(source.get(key)));
+
+			return (R) readCollectionOrArray(readType.getType(), Object.class, values);
+		}
+
+		return doReadInternal(type, source);
+	}
+
+
 
 	@SuppressWarnings({ "unchecked", "NullAway" })
-	private <R> R doReadInternal(String path, Class<R> type, RedisData source) {
+	private <R> R doReadInternal(Class<R> type, RedisDocument source) {
 
-		TypeInformation<?> readType = typeMapper.readType(source.getBucket().getPath(), TypeInformation.of(type));
+		TypeInformation<?> readType = documentTypeMapper.readType(source, TypeInformation.of(type));
 
 		if (customConversions.hasCustomReadTarget(Map.class, readType.getType())) {
 
 			Map<String, byte[]> partial = new HashMap<>();
-
-			if (!path.isEmpty()) {
-
-				for (Entry<String, byte[]> entry : source.getBucket().extract(path + ".").entrySet()) {
-					partial.put(entry.getKey().substring(path.length() + 1), entry.getValue());
+			source.forEach((key, value) -> {
+				if (!documentTypeMapper.isTypeKey(key)) {
+					partial.put(key, toBytes(value));
 				}
+			});
 
-			} else {
-				partial.putAll(source.getBucket().asMap());
-			}
-			R instance = (R) conversionService.convert(partial, readType.getType());
-
-			RedisPersistentEntity<?> entity = mappingContext.getPersistentEntity(readType);
-			if (entity != null && entity.hasIdProperty()) {
-
-				PersistentPropertyAccessor<R> propertyAccessor = entity.getPropertyAccessor(instance);
-
-				propertyAccessor.setProperty(entity.getRequiredIdProperty(), source.getId());
-				instance = propertyAccessor.getBean();
-			}
-			return instance;
+			return (R) conversionService.convert(partial, readType.getType());
 		}
 
 		if (conversionService.canConvert(byte[].class, readType.getType())) {
-			return (R) conversionService.convert(source.getBucket().get(StringUtils.hasText(path) ? path : "_raw"),
-					readType.getType());
+			return (R) fromDocumentValue(source.get("_raw"), readType.getType());
 		}
 
 		RedisPersistentEntity<?> entity = mappingContext.getRequiredPersistentEntity(readType);
@@ -220,7 +370,7 @@ public class MappingRedisConverter implements RedisConverter, InitializingBean {
 
 		Object instance = instantiator.createInstance((RedisPersistentEntity<RedisPersistentProperty>) entity,
 				new PersistentEntityParameterValueProvider<>(entity,
-						new ConverterAwareParameterValueProvider(path, source, conversionService), this.conversionService));
+						new DocumentParameterValueProvider(source, conversionService), this.conversionService));
 
 		PersistentPropertyAccessor<Object> accessor = entity.getPropertyAccessor(instance);
 
@@ -232,25 +382,30 @@ public class MappingRedisConverter implements RedisConverter, InitializingBean {
 				return;
 			}
 
-			Object targetValue = readProperty(path, source, persistentProperty);
+			Object targetValue = readProperty(source, persistentProperty);
 
 			if (targetValue != null) {
 				accessor.setProperty(persistentProperty, targetValue);
 			}
 		});
 
-		readAssociation(path, source, entity, accessor);
+		readAssociation(source, entity, accessor);
 
 		return (R) accessor.getBean();
 	}
 
-	protected @Nullable Object readProperty(String path, RedisData source, RedisPersistentProperty persistentProperty) {
+	@SuppressWarnings({ "unchecked", "NullAway" })
+	private @Nullable Object readProperty(RedisDocument source, RedisPersistentProperty persistentProperty) {
 
-		String currentPath = !path.isEmpty() ? path + "." + persistentProperty.getName() : persistentProperty.getName();
-		TypeInformation<?> typeInformation = typeMapper.readType(source.getBucket().getPropertyPath(currentPath),
-				persistentProperty.getTypeInformation());
+		Object value = source.get(persistentProperty.getName());
 
-		if (typeInformation.isMap()) {
+		if (value == null) {
+			return null;
+		}
+
+		TypeInformation<?> typeInformation = documentTypeMapper.readType(source, persistentProperty.getTypeInformation());
+
+		if (typeInformation.isMap() && value instanceof Map<?, ?> map) {
 
 			Class<?> mapValueType = null;
 
@@ -267,422 +422,83 @@ public class MappingRedisConverter implements RedisConverter, InitializingBean {
 			}
 
 			if (conversionService.canConvert(byte[].class, mapValueType)) {
-				return readMapOfSimpleTypes(currentPath, typeInformation.getType(),
-						typeInformation.getRequiredComponentType().getType(), mapValueType, source);
+				return readMapOfSimpleTypes(typeInformation.getType(), typeInformation.getRequiredComponentType().getType(),
+						mapValueType, (Map<String, Object>) map);
 			}
 
-			return readMapOfComplexTypes(currentPath, typeInformation.getType(),
-					typeInformation.getRequiredComponentType().getType(), mapValueType, source);
+			return readMapOfComplexTypes(typeInformation.getType(), typeInformation.getRequiredComponentType().getType(),
+					mapValueType, (Map<String, Object>) map);
 		}
 
-		if (typeInformation.isCollectionLike()) {
-
-			if (!isByteArray(typeInformation)) {
-
-				return readCollectionOrArray(currentPath, typeInformation.getType(),
-						typeInformation.getRequiredComponentType().getType(), source.getBucket());
-			}
-
-			if (!source.getBucket().hasValue(currentPath) && isByteArray(typeInformation)) {
-
-				return readCollectionOrArray(currentPath, typeInformation.getType(),
-						typeInformation.getRequiredComponentType().getType(), source.getBucket());
-			}
+		if (typeInformation.isCollectionLike() && value instanceof List<?> list) {
+			return readCollectionOrArray(typeInformation.getType(), typeInformation.getRequiredComponentType().getType(),
+					list);
 		}
 
-		if (mappingContext.getPersistentEntity(typeInformation) != null
-				&& !conversionService.canConvert(byte[].class, typeInformation.getRequiredActualType().getType())) {
-
-			Bucket bucket = source.getBucket().extract(currentPath + ".");
-
-			RedisData newBucket = new RedisData(bucket);
-
-			return readInternal(currentPath, typeInformation.getType(), newBucket);
+		if (value instanceof RedisDocument document) {
+			return readInternal(typeInformation.getType(), document);
 		}
 
-		byte[] sourceBytes = source.getBucket().get(currentPath);
-
-		if (typeInformation.getType().isPrimitive() && sourceBytes == null) {
-			return null;
+		if (value instanceof AliasedValue v
+				&& customConversions.hasCustomReadTarget(byte[].class, persistentProperty.getType())) {
+			return fromDocumentValue(v.value(), persistentProperty.getType());
 		}
 
-		if (persistentProperty.isIdProperty() && ObjectUtils.isEmpty(path)) {
-			return sourceBytes != null ? fromBytes(sourceBytes, typeInformation.getType()) : source.getId();
-		}
-
-		if (sourceBytes == null) {
-			return null;
-		}
-
-		if (customConversions.hasCustomReadTarget(byte[].class, persistentProperty.getType())) {
-			return fromBytes(sourceBytes, persistentProperty.getType());
-		}
-
-		Class<?> typeToUse = getTypeHint(currentPath, source.getBucket(), persistentProperty.getType());
-		return fromBytes(sourceBytes, typeToUse);
+		return fromDocumentValue(value, persistentProperty.getType());
 	}
 
 	@SuppressWarnings("NullAway")
-	private void readAssociation(String path, RedisData source, RedisPersistentEntity<?> entity,
+	private void readAssociation(RedisDocument source, RedisPersistentEntity<?> entity,
 			PersistentPropertyAccessor<?> accessor) {
 
 		entity.doWithAssociations((AssociationHandler<RedisPersistentProperty>) association -> {
 
-			String currentPath = !path.isEmpty() ? path + "." + association.getInverse().getName()
-					: association.getInverse().getName();
+			Object value = source.get(association.getInverse().getName());
+
+			if (value == null && !association.getInverse().isCollectionLike()) {
+				return;
+			}
 
 			if (association.getInverse().isCollectionLike()) {
 
-				Bucket bucket = source.getBucket().extract(currentPath + ".[");
-
+				List<?> references = value == null ? List.of() : value instanceof List<?> list ? list : List.of(value);
 				Collection<Object> target = CollectionFactory.createCollection(association.getInverse().getType(),
-						association.getInverse().getComponentType(), bucket.size());
+						association.getInverse().getComponentType(), references.size());
 
-				for (Entry<String, byte[]> entry : bucket.entrySet()) {
+				for (Object reference : references) {
 
-					String referenceKey = fromBytes(entry.getValue(), String.class);
+					Object resolved = resolveReference(association.getInverse(), reference);
 
-					if (!KeyspaceIdentifier.isValid(referenceKey)) {
-						continue;
-					}
-
-					KeyspaceIdentifier identifier = KeyspaceIdentifier.of(referenceKey);
-					Map<byte[], byte[]> rawHash = getRequiredReferenceResolver().resolveReference(identifier.getId(),
-							identifier.getKeyspace());
-
-					if (!CollectionUtils.isEmpty(rawHash)) {
-						target.add(read(association.getInverse().getActualType(), new RedisData(rawHash)));
+					if (resolved != null) {
+						target.add(resolved);
 					}
 				}
 
 				accessor.setProperty(association.getInverse(), target);
-
 			} else {
 
-				byte[] binKey = source.getBucket().get(currentPath);
-				if (binKey == null || binKey.length == 0) {
-					return;
-				}
+				Object resolved = resolveReference(association.getInverse(), value);
 
-				String referenceKey = fromBytes(binKey, String.class);
-				if (KeyspaceIdentifier.isValid(referenceKey)) {
-
-					KeyspaceIdentifier identifier = KeyspaceIdentifier.of(referenceKey);
-
-					Map<byte[], byte[]> rawHash = getRequiredReferenceResolver().resolveReference(identifier.getId(),
-							identifier.getKeyspace());
-
-					if (!CollectionUtils.isEmpty(rawHash)) {
-						accessor.setProperty(association.getInverse(),
-								read(association.getInverse().getActualType(), new RedisData(rawHash)));
-					}
+				if (resolved != null) {
+					accessor.setProperty(association.getInverse(), resolved);
 				}
 			}
 		});
 	}
 
-	@Override
-	@SuppressWarnings({ "rawtypes" })
-	public void write(@Nullable Object source, RedisData sink) {
+	private @Nullable Object resolveReference(RedisPersistentProperty property, Object reference) {
 
-		if (source == null) {
-			return;
+		String referenceKey = fromDocumentValue(reference, String.class);
+
+		if (!KeyspaceIdentifier.isValid(referenceKey)) {
+			return null;
 		}
 
-		if (source instanceof PartialUpdate) {
-			writePartialUpdate((PartialUpdate) source, sink);
-			return;
-		}
-
-		if (source instanceof Collection collection) {
-
-			Class<?> collectionTargetType = Collection.class;
-			if (collection instanceof List) {
-				collectionTargetType = List.class;
-			} else if (collection instanceof Set) {
-				if (collection instanceof EnumSet<?>) {
-					collectionTargetType = EnumSet.class;
-				} else {
-					collectionTargetType = Set.class;
-				}
-			}
-
-			typeMapper.writeType(collectionTargetType, sink.getBucket().getPath());
-			writeCollection(sink.getKeyspace(), "", collection, TypeInformation.OBJECT, sink);
-			return;
-		}
-
-		RedisPersistentEntity<?> entity = mappingContext.getPersistentEntity(source.getClass());
-
-		if (!customConversions.hasCustomWriteTarget(source.getClass())) {
-			typeMapper.writeType(ClassUtils.getUserClass(source), sink.getBucket().getPath());
-		}
-
-		if (entity == null) {
-
-			typeMapper.writeType(ClassUtils.getUserClass(source), sink.getBucket().getPath());
-			sink.getBucket().put("_raw", conversionService.convert(source, byte[].class));
-			return;
-		}
-
-		String keySpace = entity.getRequiredKeySpace();
-
-		sink.setKeyspace(keySpace);
-
-		if (entity.getTypeInformation().isCollectionLike()) {
-			writeCollection(keySpace, "", (List) source, entity.getTypeInformation().getRequiredComponentType(), sink);
-		} else {
-			writeInternal(keySpace, "", source, entity.getTypeInformation(), sink);
-		}
-
-		Object identifier = entity.getIdentifierAccessor(source).getIdentifier();
-
-		if (identifier != null) {
-			sink.setId(getConversionService().convert(identifier, String.class));
-		}
-
-		Long ttl = entity.getTimeToLiveAccessor().getTimeToLive(source);
-		if (ttl != null && ttl > 0) {
-			sink.setTimeToLive(ttl);
-		}
-
-		for (IndexedData indexedData : indexResolver.resolveIndexesFor(entity.getTypeInformation(), source)) {
-			sink.addIndexedData(indexedData);
-		}
-	}
-
-	protected void writePartialUpdate(PartialUpdate<?> update, RedisData sink) {
-
-		RedisPersistentEntity<?> entity = mappingContext.getRequiredPersistentEntity(update.getTarget());
-
-		write(update.getValue(), sink);
-
-		for (String key : sink.getBucket().keySet()) {
-			if (typeMapper.isTypeKey(key)) {
-				sink.getBucket().remove(key);
-				break;
-			}
-		}
-
-		if (update.isRefreshTtl() && !update.getPropertyUpdates().isEmpty()) {
-
-			Long ttl = entity.getTimeToLiveAccessor().getTimeToLive(update);
-			if (ttl != null && ttl > 0) {
-				sink.setTimeToLive(ttl);
-			}
-		}
-
-		for (PropertyUpdate pUpdate : update.getPropertyUpdates()) {
-
-			String path = pUpdate.getPropertyPath();
-
-			if (UpdateCommand.SET.equals(pUpdate.getCmd())) {
-				writePartialPropertyUpdate(update, pUpdate, sink, entity, path);
-			}
-		}
-	}
-
-	/**
-	 * @param update
-	 * @param pUpdate
-	 * @param sink
-	 * @param entity
-	 * @param path
-	 */
-	@SuppressWarnings("NullAway")
-	private void writePartialPropertyUpdate(PartialUpdate<?> update, PropertyUpdate pUpdate, RedisData sink,
-			RedisPersistentEntity<?> entity, String path) {
-
-		RedisPersistentProperty targetProperty = getTargetPropertyOrNullForPath(path, update.getTarget());
-
-		String keySpace = entity.getRequiredKeySpace();
-		if (targetProperty == null) {
-
-			targetProperty = getTargetPropertyOrNullForPath(path.replaceAll("\\.\\[.*\\]", ""), update.getTarget());
-
-			TypeInformation<?> ti = targetProperty == null ? TypeInformation.OBJECT
-					: (targetProperty.isMap() ? (targetProperty.getTypeInformation().getMapValueType() != null
-							? targetProperty.getTypeInformation().getRequiredMapValueType()
-							: TypeInformation.OBJECT) : targetProperty.getTypeInformation().getActualType());
-
-			writeInternal(keySpace, pUpdate.getPropertyPath(), pUpdate.getValue(), ti, sink);
-			return;
-		}
-
-		if (targetProperty.isAssociation()) {
-
-			if (targetProperty.isCollectionLike()) {
-
-				RedisPersistentEntity<?> ref = mappingContext.getPersistentEntity(targetProperty.getRequiredAssociation()
-						.getInverse().getTypeInformation().getRequiredComponentType().getRequiredActualType());
-
-				int i = 0;
-				for (Object o : (Collection<?>) pUpdate.getValue()) {
-
-					Object refId = ref.getPropertyAccessor(o).getProperty(ref.getRequiredIdProperty());
-					if (refId != null) {
-						sink.getBucket().put(pUpdate.getPropertyPath() + ".[" + i + "]",
-								toBytes(ref.getRequiredKeySpace() + ":" + refId));
-						i++;
-					}
-				}
-			} else {
-
-				RedisPersistentEntity<?> ref = mappingContext
-						.getRequiredPersistentEntity(targetProperty.getRequiredAssociation().getInverse().getTypeInformation());
-
-				Object refId = ref.getPropertyAccessor(pUpdate.getValue()).getProperty(ref.getRequiredIdProperty());
-				if (refId != null) {
-					sink.getBucket().put(pUpdate.getPropertyPath(), toBytes(ref.getRequiredKeySpace() + ":" + refId));
-				}
-			}
-		} else if (targetProperty.isCollectionLike() && !isByteArray(targetProperty)) {
-
-			Collection<?> collection = pUpdate.getValue() instanceof Collection ? (Collection<?>) pUpdate.getValue()
-					: Collections.singleton(pUpdate.getValue());
-			writeCollection(keySpace, pUpdate.getPropertyPath(), collection,
-					targetProperty.getTypeInformation().getRequiredActualType(), sink);
-		} else if (targetProperty.isMap()) {
-
-			Map<Object, Object> map = new HashMap<>();
-
-			if (pUpdate.getValue() instanceof Map) {
-				map.putAll((Map<?, ?>) pUpdate.getValue());
-			} else if (pUpdate.getValue() instanceof Entry) {
-				map.put(((Entry<?, ?>) pUpdate.getValue()).getKey(), ((Entry<?, ?>) pUpdate.getValue()).getValue());
-			} else {
-				throw new MappingException(
-						("Cannot set update value for map property '%s' to '%s';" + " Please use a Map or Map.Entry")
-								.formatted(pUpdate.getPropertyPath(), pUpdate.getValue()));
-			}
-
-			writeMap(keySpace, pUpdate.getPropertyPath(), targetProperty.getMapValueType(), map, sink);
-		} else {
-
-			writeInternal(keySpace, pUpdate.getPropertyPath(), pUpdate.getValue(), targetProperty.getTypeInformation(), sink);
-
-			Set<IndexedData> data = indexResolver.resolveIndexesFor(keySpace, pUpdate.getPropertyPath(),
-					targetProperty.getTypeInformation(), pUpdate.getValue());
-
-			if (data.isEmpty()) {
-
-				data = indexResolver.resolveIndexesFor(entity.getRequiredKeySpace(), pUpdate.getPropertyPath(),
-						targetProperty.getOwner().getTypeInformation(), pUpdate.getValue());
-
-			}
-			sink.addIndexedData(data);
-		}
-	}
-
-	@Nullable
-	RedisPersistentProperty getTargetPropertyOrNullForPath(String path, Class<?> type) {
-
-		try {
-
-			PersistentPropertyPath<RedisPersistentProperty> persistentPropertyPath = mappingContext
-					.getPersistentPropertyPath(path, type);
-			return persistentPropertyPath.getLeafProperty();
-		} catch (Exception ignore) {}
-
-		return null;
-	}
-
-	/**
-	 * @param keyspace
-	 * @param path
-	 * @param value
-	 * @param typeHint
-	 * @param sink
-	 */
-	@SuppressWarnings("NullAway")
-	private void writeInternal(@Nullable String keyspace, String path, @Nullable Object value,
-			TypeInformation<?> typeHint, RedisData sink) {
-
-		if (value == null) {
-			return;
-		}
-
-		if (customConversions.hasCustomWriteTarget(value.getClass())) {
-
-			Optional<Class<?>> targetType = customConversions.getCustomWriteTarget(value.getClass());
-
-			if (!StringUtils.hasText(path) && targetType.isPresent()
-					&& ClassUtils.isAssignable(byte[].class, targetType.get())) {
-				sink.getBucket().put(StringUtils.hasText(path) ? path : "_raw", conversionService.convert(value, byte[].class));
-			} else {
-
-				if (!ClassUtils.isAssignable(typeHint.getType(), value.getClass())) {
-					throw new MappingException(INVALID_TYPE_ASSIGNMENT.formatted(value.getClass(), path, typeHint.getType()));
-				}
-				writeToBucket(path, value, sink, typeHint.getType());
-			}
-			return;
-		}
-
-		if (value instanceof byte[] valueBytes) {
-			sink.getBucket().put(StringUtils.hasText(path) ? path : "_raw", valueBytes);
-			return;
-		}
-
-		if (value.getClass() != typeHint.getType()) {
-			typeMapper.writeType(value.getClass(), sink.getBucket().getPropertyPath(path));
-		}
-
-		RedisPersistentEntity<?> entity = mappingContext.getRequiredPersistentEntity(value.getClass());
-		PersistentPropertyAccessor<Object> accessor = entity.getPropertyAccessor(value);
-
-		entity.doWithProperties((PropertyHandler<RedisPersistentProperty>) persistentProperty -> {
-
-			String propertyStringPath = (!path.isEmpty() ? path + "." : "") + persistentProperty.getName();
-
-			Object propertyValue = accessor.getProperty(persistentProperty);
-			if (persistentProperty.isIdProperty()) {
-
-				if (propertyValue != null) {
-					sink.getBucket().put(propertyStringPath, toBytes(propertyValue));
-				}
-				return;
-			}
-
-			if (persistentProperty.isMap()) {
-
-				if (propertyValue != null) {
-					writeMap(keyspace, propertyStringPath, persistentProperty.getMapValueType(), (Map<?, ?>) propertyValue, sink);
-				}
-			} else if (persistentProperty.isCollectionLike() && !isByteArray(persistentProperty)) {
-
-				if (propertyValue == null) {
-					writeCollection(keyspace, propertyStringPath, null,
-							persistentProperty.getTypeInformation().getRequiredComponentType(), sink);
-				} else {
-
-					if (Iterable.class.isAssignableFrom(propertyValue.getClass())) {
-
-						writeCollection(keyspace, propertyStringPath, (Iterable<?>) propertyValue,
-								persistentProperty.getTypeInformation().getRequiredComponentType(), sink);
-					} else if (propertyValue.getClass().isArray()) {
-
-						writeCollection(keyspace, propertyStringPath, CollectionUtils.arrayToList(propertyValue),
-								persistentProperty.getTypeInformation().getRequiredComponentType(), sink);
-					} else {
-
-						throw new RuntimeException("Don't know how to handle " + propertyValue.getClass() + " type collection");
-					}
-				}
-
-			} else if (propertyValue != null) {
-
-				if (customConversions.isSimpleType(ProxyUtils.getUserClass(propertyValue.getClass()))) {
-
-					writeToBucket(propertyStringPath, propertyValue, sink, persistentProperty.getType());
-				} else {
-					writeInternal(keyspace, propertyStringPath, propertyValue,
-							persistentProperty.getTypeInformation().getRequiredActualType(), sink);
-				}
-			}
-		});
-
-		writeAssociation(path, entity, value, sink);
+		KeyspaceIdentifier identifier = KeyspaceIdentifier.of(referenceKey);
+		Map<byte[], byte[]> rawHash = getRequiredReferenceResolver().resolveReference(identifier.getId(),
+				identifier.getKeyspace());
+
+		return CollectionUtils.isEmpty(rawHash) ? null : read(property.getActualType(), new RedisData(rawHash));
 	}
 
 	private ReferenceResolver getRequiredReferenceResolver() {
@@ -691,183 +507,404 @@ public class MappingRedisConverter implements RedisConverter, InitializingBean {
 		return referenceResolver;
 	}
 
-	private void writeAssociation(String path, RedisPersistentEntity<?> entity, @Nullable Object value, RedisData sink) {
+	/**
+	 * Write the given {@code source} object into the given {@link RedisDocument}. Identifier, time to live and indexes
+	 * are not written to the document.
+	 *
+	 * @param source the object to write, can be {@literal null}.
+	 * @param sink the document to write to, must not be {@literal null}.
+	 * @since 4.3
+	 */
+	public void writeDocument(@Nullable Object source, RedisDocument sink) {
+
+		if (source == null) {
+			return;
+		}
+
+		Assert.isTrue(!(source instanceof PartialUpdate), "PartialUpdate is not supported");
+
+		if (source instanceof Collection<?> collection) {
+
+			documentTypeMapper.writeType(getCollectionTargetType(collection), sink);
+
+			List<Object> values = new ArrayList<>(collection.size());
+			writeCollection("", collection, TypeInformation.OBJECT, values);
+
+			for (int i = 0; i < values.size(); i++) {
+				sink.put("[" + i + "]", values.get(i));
+			}
+			return;
+		}
+
+		RedisPersistentEntity<?> entity = mappingContext.getPersistentEntity(source.getClass());
+
+		if (!customConversions.hasCustomWriteTarget(source.getClass())) {
+			documentTypeMapper.writeType(ClassUtils.getUserClass(source), sink);
+		}
+
+		if (entity == null) {
+
+			documentTypeMapper.writeType(ClassUtils.getUserClass(source), sink);
+			sink.put("_raw", toStoreValue(source));
+			return;
+		}
+
+		writeInternal("", source, entity.getTypeInformation(), sink);
+	}
+
+	/**
+	 * Map the given {@link PartialUpdate} to a {@link PartialUpdate} holding {@link RedisDocument} values. Identifier,
+	 * value object and {@link PartialUpdate#isRefreshTtl()} are retained. The fields of the value object are mapped to
+	 * leading {@code SET} updates of their leaf paths without top-level type hint, followed by the given updates with
+	 * values converted according to the property type at their path.
+	 *
+	 * @param update the update to map, must not be {@literal null}.
+	 * @return the mapped update.
+	 * @throws MappingException if an update value cannot be assigned to the property at its path.
+	 * @since 4.3
+	 */
+	@Override
+	public <T> PartialUpdate<T> writeUpdate(PartialUpdate<T> update) {
+
+		Assert.notNull(update, "PartialUpdate must not be null");
+
+		T value = update.getValue();
+		PartialUpdate<T> mapped = (value != null ? new PartialUpdate<>(update.getId(), value)
+				: new PartialUpdate<>(update.getId(), update.getTarget())).refreshTtl(update.isRefreshTtl());
+
+		if (value != null) {
+
+			RedisDocument document = RedisDocument.create();
+			writeDocument(value, document);
+			document.keySet().removeIf(documentTypeMapper::isTypeKey);
+
+			List<Map.Entry<String, Object>> leaves = new ArrayList<>();
+			document.forEach((key, element) -> collectLeaves(key, element, leaves));
+
+			for (Map.Entry<String, Object> leaf : leaves) {
+				mapped = mapped.set(leaf.getKey(), leaf.getValue());
+			}
+		}
+
+		for (PropertyUpdate propertyUpdate : update.getPropertyUpdates()) {
+
+			String path = propertyUpdate.getPropertyPath();
+
+			if (UpdateCommand.DEL.equals(propertyUpdate.getCmd())) {
+				mapped = mapped.del(path);
+				continue;
+			}
+
+			Object propertyValue = propertyUpdate.getValue();
+			Object documentValue = propertyValue != null ? toUpdateValue(update.getTarget(), path, propertyValue) : null;
+
+			if (documentValue != null) {
+				mapped = mapped.set(path, documentValue);
+			}
+		}
+
+		return mapped;
+	}
+
+	private static void collectLeaves(String path, @Nullable Object value, List<Map.Entry<String, Object>> sink) {
 
 		if (value == null) {
 			return;
 		}
+
+		if (value instanceof RedisDocument document) {
+			document.forEach((key, element) -> collectLeaves(path + "." + key, element, sink));
+		} else if (value instanceof Map<?, ?> map) {
+			map.forEach((key, element) -> collectLeaves(path + ".[" + key + "]", element, sink));
+		} else if (value instanceof List<?> list) {
+			for (int i = 0; i < list.size(); i++) {
+				collectLeaves(path + ".[" + i + "]", list.get(i), sink);
+			}
+		} else {
+			sink.add(Map.entry(path, value));
+		}
+	}
+
+	@SuppressWarnings("NullAway")
+	private @Nullable Object toUpdateValue(Class<?> target, String path, Object value) {
+
+		RedisPersistentProperty property = getPropertyForPath(path, target);
+
+		if (property == null) {
+
+			RedisPersistentProperty owner = getPropertyForPath(path.replaceAll("\\.\\[.*\\]", ""), target);
+			TypeInformation<?> typeHint = owner == null ? TypeInformation.OBJECT
+					: owner.isMap() ? (owner.getTypeInformation().getMapValueType() != null
+							? owner.getTypeInformation().getRequiredMapValueType()
+							: TypeInformation.OBJECT) : owner.getTypeInformation().getActualType();
+
+			return toUpdateValue(path, value, typeHint);
+		}
+
+		if (property.isAssociation()) {
+
+			if (!property.isCollectionLike()) {
+				return toReference(property.getTypeInformation(), value);
+			}
+
+			List<Object> references = new ArrayList<>();
+			TypeInformation<?> referenceType = property.getTypeInformation().getRequiredComponentType()
+					.getRequiredActualType();
+
+			for (Object element : (Collection<?>) value) {
+
+				String reference = toReference(referenceType, element);
+
+				if (reference != null) {
+					references.add(reference);
+				}
+			}
+
+			return references;
+		}
+
+		if (property.isCollectionLike() && !isByteArray(property)) {
+
+			Collection<?> collection = value instanceof Collection<?> c ? c : Collections.singleton(value);
+			List<Object> list = new ArrayList<>(collection.size());
+			writeCollection(path, collection, property.getTypeInformation().getRequiredActualType(), list);
+
+			return list;
+		}
+
+		if (property.isMap()) {
+
+			Map<Object, Object> map = new LinkedHashMap<>();
+
+			if (value instanceof Map<?, ?> source) {
+				map.putAll(source);
+			} else if (value instanceof Map.Entry<?, ?> entry) {
+				map.put(entry.getKey(), entry.getValue());
+			} else {
+				throw new MappingException(
+						"Cannot set update value for map property '%s' to '%s'; Please use a Map or Map.Entry".formatted(path,
+								value));
+			}
+
+			Map<String, Object> documentMap = new LinkedHashMap<>();
+			writeMap(path, property.getMapValueType(), map, documentMap);
+
+			return documentMap;
+		}
+
+		return toUpdateValue(path, value, property.getTypeInformation());
+	}
+
+	private @Nullable Object toUpdateValue(String path, Object value, TypeInformation<?> typeHint) {
+
+		if (customConversions.hasCustomWriteTarget(value.getClass())) {
+
+			if (!ClassUtils.isAssignable(typeHint.getType(), value.getClass())) {
+				throw new MappingException(INVALID_TYPE_ASSIGNMENT.formatted(value.getClass(), path, typeHint.getType()));
+			}
+
+			return toDocumentValue(value, typeHint.getType());
+		}
+
+		if (value instanceof byte[]) {
+			return value;
+		}
+
+		RedisDocument nested = RedisDocument.create();
+		writeInternal(path, value, typeHint, nested);
+
+		return nested;
+	}
+
+	@SuppressWarnings("NullAway")
+	private @Nullable String toReference(TypeInformation<?> type, Object value) {
+
+		RedisPersistentEntity<?> entity = mappingContext.getRequiredPersistentEntity(type);
+		Object id = entity.getPropertyAccessor(value).getProperty(entity.getRequiredIdProperty());
+
+		return id != null ? entity.getRequiredKeySpace() + ":" + id : null;
+	}
+
+	private @Nullable RedisPersistentProperty getPropertyForPath(String path, Class<?> type) {
+
+		try {
+			return mappingContext.getPersistentPropertyPath(path, type).getLeafProperty();
+		} catch (Exception ignore) {
+			return null;
+		}
+	}
+
+	@SuppressWarnings("NullAway")
+	private void writeInternal(String path, Object value, TypeInformation<?> typeHint, RedisDocument sink) {
+
+		if (customConversions.hasCustomWriteTarget(value.getClass())) {
+
+			Optional<Class<?>> targetType = customConversions.getCustomWriteTarget(value.getClass());
+
+			if (targetType.isPresent() && ClassUtils.isAssignable(byte[].class, targetType.get())) {
+				sink.put("_raw", toStoreValue(value));
+			} else {
+
+				if (!ClassUtils.isAssignable(typeHint.getType(), value.getClass())) {
+					throw new MappingException(INVALID_TYPE_ASSIGNMENT.formatted(value.getClass(), path, typeHint.getType()));
+				}
+
+				if (toDocumentValue(value, typeHint.getType()) instanceof RedisDocument document) {
+					sink.putAll(document);
+				}
+			}
+			return;
+		}
+
+		if (value instanceof byte[]) {
+			sink.put("_raw", value);
+			return;
+		}
+
+		if (value.getClass() != typeHint.getType()) {
+			documentTypeMapper.writeType(value.getClass(), sink);
+		}
+
+		RedisPersistentEntity<?> entity = mappingContext.getRequiredPersistentEntity(value.getClass());
+		PersistentPropertyAccessor<Object> accessor = entity.getPropertyAccessor(value);
+
+		entity.doWithProperties((PropertyHandler<RedisPersistentProperty>) persistentProperty -> {
+
+			String key = persistentProperty.getName();
+			Object propertyValue = accessor.getProperty(persistentProperty);
+
+			if (propertyValue == null) {
+				return;
+			}
+
+			if (persistentProperty.isIdProperty()) {
+				sink.put(key, toStoreValue(propertyValue));
+				return;
+			}
+
+			if (persistentProperty.isMap()) {
+
+				Map<String, Object> map = new LinkedHashMap<>();
+				writeMap(nestedPath(path, key), persistentProperty.getMapValueType(), (Map<?, ?>) propertyValue, map);
+
+				if (!map.isEmpty()) {
+					sink.put(key, map);
+				}
+			} else if (persistentProperty.isCollectionLike() && !isByteArray(persistentProperty)) {
+
+				List<Object> list = new ArrayList<>();
+
+				if (Iterable.class.isAssignableFrom(propertyValue.getClass())) {
+					writeCollection(nestedPath(path, key), (Iterable<?>) propertyValue,
+							persistentProperty.getTypeInformation().getRequiredComponentType(), list);
+				} else if (propertyValue.getClass().isArray()) {
+					writeCollection(nestedPath(path, key), CollectionUtils.arrayToList(propertyValue),
+							persistentProperty.getTypeInformation().getRequiredComponentType(), list);
+				} else {
+					throw new RuntimeException("Don't know how to handle " + propertyValue.getClass() + " type collection");
+				}
+
+				if (!list.isEmpty()) {
+					sink.put(key, list);
+				}
+			} else if (customConversions.isSimpleType(ProxyUtils.getUserClass(propertyValue.getClass()))) {
+
+				Object documentValue = toDocumentValue(propertyValue, persistentProperty.getType());
+
+				if (documentValue != null) {
+					sink.put(key, documentValue);
+				}
+			} else {
+
+				RedisDocument nested = RedisDocument.create();
+				writeInternal(nestedPath(path, key), propertyValue,
+						persistentProperty.getTypeInformation().getRequiredActualType(), nested);
+
+				if (!nested.isEmpty()) {
+					sink.put(key, nested);
+				}
+			}
+		});
+
+		writeAssociation(entity, value, sink);
+	}
+
+	private void writeAssociation(RedisPersistentEntity<?> entity, Object value, RedisDocument sink) {
 
 		PersistentPropertyAccessor<Object> accessor = entity.getPropertyAccessor(value);
 
 		entity.doWithAssociations((AssociationHandler<RedisPersistentProperty>) association -> {
 
 			Object refObject = accessor.getProperty(association.getInverse());
+
 			if (refObject == null) {
 				return;
 			}
+
+			String key = association.getInverse().getName();
 
 			if (association.getInverse().isCollectionLike()) {
 
 				RedisPersistentEntity<?> ref = mappingContext.getRequiredPersistentEntity(
 						association.getInverse().getTypeInformation().getRequiredComponentType().getRequiredActualType());
 
-				String keyspace = ref.getRequiredKeySpace();
-				String propertyStringPath = (!path.isEmpty() ? path + "." : "") + association.getInverse().getName();
+				List<Object> references = new ArrayList<>();
 
-				int i = 0;
 				for (Object o : (Collection<?>) refObject) {
 
 					Object refId = ref.getPropertyAccessor(o).getProperty(ref.getRequiredIdProperty());
+
 					if (refId != null) {
-						sink.getBucket().put(propertyStringPath + ".[" + i + "]", toBytes(keyspace + ":" + refId));
-						i++;
+						references.add(ref.getRequiredKeySpace() + ":" + refId);
 					}
 				}
 
+				sink.put(key, references);
 			} else {
 
 				RedisPersistentEntity<?> ref = mappingContext
 						.getRequiredPersistentEntity(association.getInverse().getTypeInformation());
-				String keyspace = ref.getRequiredKeySpace();
+				Object refId = ref.getPropertyAccessor(refObject).getProperty(ref.getRequiredIdProperty());
 
-				if (keyspace != null) {
-					Object refId = ref.getPropertyAccessor(refObject).getProperty(ref.getRequiredIdProperty());
-
-					if (refId != null) {
-						String propertyStringPath = (!path.isEmpty() ? path + "." : "") + association.getInverse().getName();
-						sink.getBucket().put(propertyStringPath, toBytes(keyspace + ":" + refId));
-					}
+				if (refId != null) {
+					sink.put(key, ref.getRequiredKeySpace() + ":" + refId);
 				}
 			}
 		});
 	}
 
-	/**
-	 * @param keyspace
-	 * @param path
-	 * @param values
-	 * @param typeHint
-	 * @param sink
-	 */
-	private void writeCollection(@Nullable String keyspace, String path, @Nullable Iterable<?> values,
-			TypeInformation<?> typeHint, RedisData sink) {
+	private void writeCollection(String path, Iterable<?> values, TypeInformation<?> typeHint, List<Object> sink) {
 
-		if (values == null) {
-			return;
-		}
-
-		int i = 0;
 		for (Object value : values) {
 
 			if (value == null) {
 				break;
 			}
 
-			String currentPath = path + (path.equals("") ? "" : ".") + "[" + i + "]";
+			String currentPath = nestedPath(path, "[" + sink.size() + "]");
 
 			if (!ClassUtils.isAssignable(typeHint.getType(), value.getClass())) {
 				throw new MappingException(
 						INVALID_TYPE_ASSIGNMENT.formatted(value.getClass(), currentPath, typeHint.getType()));
 			}
 
-			if (customConversions.hasCustomWriteTarget(value.getClass())) {
-				writeToBucket(currentPath, value, sink, typeHint.getType());
-			} else {
-				writeInternal(keyspace, currentPath, value, typeHint, sink);
-			}
-			i++;
-		}
-	}
+			if (value instanceof byte[] || customConversions.hasCustomWriteTarget(value.getClass())) {
 
-	@SuppressWarnings("NullAway")
-	private void writeToBucket(String path, @Nullable Object value, RedisData sink, Class<?> propertyType) {
+				Object documentValue = toDocumentValue(value, typeHint.getType());
 
-		if (value == null || (value instanceof Optional && !((Optional<?>) value).isPresent())) {
-			return;
-		}
-
-		if (value instanceof byte[]) {
-			sink.getBucket().put(path, toBytes(value));
-			return;
-		}
-
-		if (customConversions.hasCustomWriteTarget(value.getClass())) {
-
-			Optional<Class<?>> targetType = customConversions.getCustomWriteTarget(value.getClass());
-
-			if (!propertyType.isPrimitive() && !targetType.filter(it -> ClassUtils.isAssignable(Map.class, it)).isPresent()
-					&& customConversions.isSimpleType(value.getClass()) && value.getClass() != propertyType) {
-				typeMapper.writeType(value.getClass(), sink.getBucket().getPropertyPath(path));
-			}
-
-			if (targetType.filter(it -> ClassUtils.isAssignable(Map.class, it)).isPresent()) {
-
-				Map<?, ?> map = (Map<?, ?>) conversionService.convert(value, targetType.get());
-				for (Map.Entry<?, ?> entry : map.entrySet()) {
-					sink.getBucket().put(path + (StringUtils.hasText(path) ? "." : "") + entry.getKey(),
-							toBytes(entry.getValue()));
+				if (documentValue != null) {
+					sink.add(documentValue);
 				}
-			} else if (targetType.filter(it -> ClassUtils.isAssignable(byte[].class, it)).isPresent()) {
-				sink.getBucket().put(path, toBytes(value));
 			} else {
-				throw new IllegalArgumentException(
-						"Cannot convert value '%s' of type %s to bytes".formatted(value, value.getClass()));
+
+				RedisDocument nested = RedisDocument.create();
+				writeInternal(currentPath, value, typeHint, nested);
+				sink.add(nested);
 			}
 		}
 	}
 
-	@SuppressWarnings("NullAway")
-	private @Nullable Object readCollectionOrArray(String path, Class<?> collectionType, Class<?> valueType,
-			Bucket bucket) {
-
-		List<String> keys = new ArrayList<>(bucket.extractAllKeysFor(path));
-		keys.sort(listKeyComparator);
-
-		boolean isArray = collectionType.isArray();
-		Class<?> collectionTypeToUse = isArray ? ArrayList.class : collectionType;
-		Class<?> valueTypeToUse = valueType;
-
-		if (collectionTypeToUse == EnumSet.class) {
-			valueTypeToUse = findFirstElementType(bucket, keys, valueType);
-		}
-
-		Collection<Object> target = CollectionFactory.createCollection(collectionTypeToUse, valueTypeToUse, keys.size());
-
-		for (String key : keys) {
-
-			if (typeMapper.isTypeKey(key)) {
-				continue;
-			}
-
-			Bucket elementData = bucket.extract(key);
-
-			TypeInformation<?> typeInformation = typeMapper.readType(elementData.getPropertyPath(key),
-					TypeInformation.of(valueType));
-
-			Class<?> typeToUse = typeInformation.getType();
-			if (conversionService.canConvert(byte[].class, typeToUse)) {
-				target.add(fromBytes(elementData.get(key), typeToUse));
-			} else {
-				target.add(readInternal(key, typeToUse, new RedisData(elementData)));
-			}
-		}
-
-		return isArray ? toArray(target, collectionType, valueType) : (target.isEmpty() ? null : target);
-	}
-
-	/**
-	 * @param keyspace
-	 * @param path
-	 * @param mapValueType
-	 * @param source
-	 * @param sink
-	 */
-	private void writeMap(@Nullable String keyspace, String path, Class<?> mapValueType, Map<?, ?> source,
-			RedisData sink) {
-
-		if (CollectionUtils.isEmpty(source)) {
-			return;
-		}
+	private void writeMap(String path, Class<?> mapValueType, Map<?, ?> source, Map<String, Object> sink) {
 
 		for (Map.Entry<?, ?> entry : source.entrySet()) {
 
@@ -875,126 +912,190 @@ public class MappingRedisConverter implements RedisConverter, InitializingBean {
 				continue;
 			}
 
-			String currentPath = path + ".[" + mapMapKey(entry.getKey()) + "]";
+			String key = mapMapKey(entry.getKey());
+			String currentPath = nestedPath(path, "[" + key + "]");
 
 			if (!ClassUtils.isAssignable(mapValueType, entry.getValue().getClass())) {
 				throw new MappingException(
 						INVALID_TYPE_ASSIGNMENT.formatted(entry.getValue().getClass(), currentPath, mapValueType));
 			}
 
-			if (customConversions.hasCustomWriteTarget(entry.getValue().getClass())) {
-				writeToBucket(currentPath, entry.getValue(), sink, mapValueType);
+			if (entry.getValue() instanceof byte[] || customConversions.hasCustomWriteTarget(entry.getValue().getClass())) {
+
+				Object documentValue = toDocumentValue(entry.getValue(), mapValueType);
+
+				if (documentValue != null) {
+					sink.put(key, documentValue);
+				}
 			} else {
-				writeInternal(keyspace, currentPath, entry.getValue(), TypeInformation.of(mapValueType), sink);
+
+				RedisDocument nested = RedisDocument.create();
+				writeInternal(currentPath, entry.getValue(), TypeInformation.of(mapValueType), nested);
+				sink.put(key, nested);
 			}
 		}
+	}
+
+	private static String nestedPath(String path, String name) {
+		return path.isEmpty() ? name : path + "." + name;
 	}
 
 	@SuppressWarnings("NullAway")
-	private @Nullable String mapMapKey(Object key) {
+	private @Nullable Object toDocumentValue(@Nullable Object value, Class<?> propertyType) {
 
-		if (conversionService.canConvert(key.getClass(), byte[].class)) {
-			return new String(conversionService.convert(key, byte[].class));
+		if (value == null || (value instanceof Optional<?> optional && optional.isEmpty())) {
+			return null;
 		}
 
-		return conversionService.convert(key, String.class);
-	}
+		if (value instanceof byte[]) {
+			return value;
+		}
 
-	/**
-	 * @param path
-	 * @param mapType
-	 * @param keyType
-	 * @param valueType
-	 * @param source
-	 * @return
-	 */
-	private @Nullable Map<?, ?> readMapOfSimpleTypes(String path, Class<?> mapType, Class<?> keyType, Class<?> valueType,
-			RedisData source) {
+		if (!customConversions.hasCustomWriteTarget(value.getClass())) {
+			return null;
+		}
 
-		Bucket partial = source.getBucket().extract(path + ".[");
+		Optional<Class<?>> targetType = customConversions.getCustomWriteTarget(value.getClass());
 
-		Map<Object, Object> target = CollectionFactory.createMap(mapType, partial.size());
+		if (targetType.filter(it -> ClassUtils.isAssignable(Map.class, it)).isPresent()) {
 
-		for (Entry<String, byte[]> entry : partial.entrySet()) {
+			Map<?, ?> map = (Map<?, ?>) conversionService.convert(value, targetType.get());
+			RedisDocument document = RedisDocument.create();
 
-			if (typeMapper.isTypeKey(entry.getKey())) {
-				continue;
+			for (Map.Entry<?, ?> entry : map.entrySet()) {
+				document.put(String.valueOf(entry.getKey()), toBytes(entry.getValue()));
 			}
 
-			Object key = extractMapKeyForPath(path, entry.getKey(), keyType);
-			Class<?> typeToUse = getTypeHint(path + ".[" + key + "]", source.getBucket(), valueType);
-			target.put(key, fromBytes(entry.getValue(), typeToUse));
+			return document;
 		}
+
+		if (targetType.filter(it -> ClassUtils.isAssignable(byte[].class, it)).isEmpty()) {
+			throw new IllegalArgumentException(
+					"Cannot convert value '%s' of type %s to bytes".formatted(value, value.getClass()));
+		}
+
+		Object storeValue = toStoreValue(value);
+
+		// TODO: Revisit the concept behind typing and whether we can align with the Mongo way of thinking here.
+		if (!propertyType.isPrimitive() && customConversions.isSimpleType(value.getClass())
+				&& value.getClass() != propertyType) {
+			RedisDocument typeHint = RedisDocument.create();
+			documentTypeMapper.writeType(value.getClass(), typeHint);
+
+			return new AliasedValue(typeHint, storeValue);
+		}
+
+		return storeValue;
+	}
+
+	@SuppressWarnings("NullAway")
+	private Object toStoreValue(Object value) {
+
+		if (value instanceof String || value instanceof Number || value instanceof Boolean || value instanceof byte[]) {
+			return value;
+		}
+
+		if (value instanceof Enum<?> enumValue) {
+			return enumValue.name();
+		}
+
+		return toBytes(value);
+	}
+
+	@SuppressWarnings({ "unchecked", "NullAway" })
+	private <T> @Nullable T fromDocumentValue(@Nullable Object value, Class<T> type) {
+
+		if (value instanceof AliasedValue v) {
+
+			Class<?> typeToUse = documentTypeMapper.readType(v.typeHint(), TypeInformation.of(type)).getType();
+			return (T) fromDocumentValue(v.value(), typeToUse);
+		}
+
+		if (value == null || ClassUtils.isAssignableValue(type, value)) {
+			return (T) value;
+		}
+
+		return fromBytes(toBytes(value), type);
+	}
+
+	private TypeInformation<?> readType(@Nullable Object element, TypeInformation<?> basicType) {
+
+		if (element instanceof RedisDocument document) {
+			return documentTypeMapper.readType(document, basicType);
+		}
+
+		if (element instanceof AliasedValue v) {
+			return documentTypeMapper.readType(v.typeHint(), basicType);
+		}
+
+		return basicType;
+	}
+
+	@SuppressWarnings("NullAway")
+	private @Nullable Object readCollectionOrArray(Class<?> collectionType, Class<?> valueType, List<?> source) {
+
+		boolean isArray = collectionType.isArray();
+		Class<?> collectionTypeToUse = isArray ? ArrayList.class : collectionType;
+		Class<?> valueTypeToUse = valueType;
+
+		if (collectionTypeToUse == EnumSet.class && !source.isEmpty()) {
+			valueTypeToUse = readType(source.get(0), TypeInformation.of(valueType)).getType();
+		}
+
+		Collection<Object> target = CollectionFactory.createCollection(collectionTypeToUse, valueTypeToUse, source.size());
+
+		for (Object element : source) {
+
+			Class<?> typeToUse = readType(element, TypeInformation.of(valueType)).getType();
+
+			if (element instanceof RedisDocument document) {
+				target.add(readInternal(typeToUse, document));
+			} else {
+				target.add(fromDocumentValue(element, typeToUse));
+			}
+		}
+
+		return isArray ? toArray(target, collectionType, valueType) : (target.isEmpty() ? null : target);
+	}
+
+	private @Nullable Map<?, ?> readMapOfSimpleTypes(Class<?> mapType, Class<?> keyType, Class<?> valueType,
+			Map<String, Object> source) {
+
+		Map<Object, Object> target = CollectionFactory.createMap(mapType, source.size());
+
+		source.forEach((key, value) -> target.put(extractMapKey(key, keyType), fromDocumentValue(value, valueType)));
 
 		return target.isEmpty() ? null : target;
 	}
 
-	/**
-	 * @param path
-	 * @param mapType
-	 * @param keyType
-	 * @param valueType
-	 * @param source
-	 * @return
-	 */
-	private @Nullable Map<?, ?> readMapOfComplexTypes(String path, Class<?> mapType, Class<?> keyType, Class<?> valueType,
-			RedisData source) {
+	private @Nullable Map<?, ?> readMapOfComplexTypes(Class<?> mapType, Class<?> keyType, Class<?> valueType,
+			Map<String, Object> source) {
 
-		Set<String> keys = source.getBucket().extractAllKeysFor(path);
+		Map<Object, Object> target = CollectionFactory.createMap(mapType, source.size());
 
-		Map<Object, Object> target = CollectionFactory.createMap(mapType, keys.size());
+		source.forEach((key, value) -> {
 
-		for (String key : keys) {
+			Object mapValue = value instanceof RedisDocument document
+					? readInternal(documentTypeMapper.readType(document, TypeInformation.of(valueType)).getType(), document)
+					: fromDocumentValue(value, valueType);
 
-			Bucket partial = source.getBucket().extract(key);
-
-			Object mapKey = extractMapKeyForPath(path, key, keyType);
-
-			TypeInformation<?> typeInformation = typeMapper.readType(source.getBucket().getPropertyPath(key),
-					TypeInformation.of(valueType));
-
-			Object o = readInternal(key, typeInformation.getType(), new RedisData(partial));
-			target.put(mapKey, o);
-		}
+			target.put(extractMapKey(key, keyType), mapValue);
+		});
 
 		return target.isEmpty() ? null : target;
 	}
 
-	private @Nullable Object extractMapKeyForPath(String path, String key, Class<?> targetType) {
-
-		String regex = "^(" + Pattern.quote(path) + "\\.\\[)(.*?)(\\])";
-		Pattern pattern = Pattern.compile(regex);
-
-		Matcher matcher = pattern.matcher(key);
-		if (!matcher.find()) {
-			throw new IllegalArgumentException("Cannot extract map value for key '%s' in path '%s'".formatted(key, path));
-		}
-
-		Object mapKey = matcher.group(2);
-
-		if (ClassUtils.isAssignable(targetType, mapKey.getClass())) {
-			return mapKey;
-		}
-
-		return conversionService.convert(toBytes(mapKey), targetType);
+	private <R> @Nullable R readInternal(Class<R> type, RedisDocument source) {
+		return source.isEmpty() ? null : doReadInternal(type, source);
 	}
 
-	private Class<?> findFirstElementType(Bucket bucket, List<String> keys, Class<?> fallbackType) {
+	private @Nullable Object extractMapKey(String key, Class<?> targetType) {
 
-		Optional<String> firstElement = keys.stream().filter(typeMapper::isTypeKey)
-				.map(it -> it.substring(0, it.indexOf(']') + 1)).findFirst();
-		if (firstElement.isEmpty()) {
-			return fallbackType;
+		if (ClassUtils.isAssignable(targetType, key.getClass())) {
+			return key;
 		}
 
-		return getTypeHint(firstElement.get(), bucket, fallbackType);
-	}
-
-	private Class<?> getTypeHint(String path, Bucket bucket, Class<?> fallback) {
-
-		TypeInformation<?> typeInformation = typeMapper.readType(bucket.getPropertyPath(path),
-				TypeInformation.of(fallback));
-		return typeInformation.getType();
+		return conversionService.convert(toBytes(key), targetType);
 	}
 
 	/**
@@ -1073,6 +1174,7 @@ public class MappingRedisConverter implements RedisConverter, InitializingBean {
 	 */
 	public void setCustomConversions(@Nullable CustomConversions customConversions) {
 		this.customConversions = customConversions != null ? customConversions : new RedisCustomConversions();
+		this.hashDialect.setCustomConversions(this.customConversions);
 	}
 
 	@Override
@@ -1109,23 +1211,13 @@ public class MappingRedisConverter implements RedisConverter, InitializingBean {
 		return property.getType().equals(byte[].class);
 	}
 
-	private static boolean isByteArray(TypeInformation<?> type) {
-		return type.getType().equals(byte[].class);
-	}
+	private class DocumentParameterValueProvider implements PropertyValueProvider<RedisPersistentProperty> {
 
-	/**
-	 * @author Christoph Strobl
-	 * @author Mark Paluch
-	 */
-	private class ConverterAwareParameterValueProvider implements PropertyValueProvider<RedisPersistentProperty> {
-
-		private final String path;
-		private final RedisData source;
+		private final RedisDocument source;
 		private final ConversionService conversionService;
 
-		ConverterAwareParameterValueProvider(String path, RedisData source, ConversionService conversionService) {
+		DocumentParameterValueProvider(RedisDocument source, ConversionService conversionService) {
 
-			this.path = path;
 			this.source = source;
 			this.conversionService = conversionService;
 		}
@@ -1134,7 +1226,7 @@ public class MappingRedisConverter implements RedisConverter, InitializingBean {
 		@SuppressWarnings("unchecked")
 		public <T> @Nullable T getPropertyValue(RedisPersistentProperty property) {
 
-			Object value = readProperty(path, source, property);
+			Object value = readProperty(source, property);
 
 			if (value == null || ClassUtils.isAssignableValue(property.getType(), value)) {
 				return (T) value;
@@ -1145,7 +1237,7 @@ public class MappingRedisConverter implements RedisConverter, InitializingBean {
 
 	}
 
-	private enum NaturalOrderingKeyComparator implements Comparator<String> {
+	enum NaturalOrderingKeyComparator implements Comparator<String> {
 
 		INSTANCE;
 

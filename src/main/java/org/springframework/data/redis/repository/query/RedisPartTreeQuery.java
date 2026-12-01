@@ -24,6 +24,7 @@ import java.util.Set;
 import org.jspecify.annotations.Nullable;
 import org.springframework.core.convert.converter.Converter;
 import org.springframework.data.convert.DtoInstantiatingConverter;
+import org.springframework.data.keyvalue.core.KeyValueAdapter;
 import org.springframework.data.keyvalue.core.KeyValueOperations;
 import org.springframework.data.keyvalue.core.query.KeyValueQuery;
 import org.springframework.data.keyvalue.repository.query.KeyValuePartTreeQuery;
@@ -31,6 +32,7 @@ import org.springframework.data.mapping.PersistentEntity;
 import org.springframework.data.mapping.PersistentProperty;
 import org.springframework.data.mapping.context.MappingContext;
 import org.springframework.data.mapping.model.EntityInstantiators;
+import org.springframework.data.redis.core.RedisHashStore;
 import org.springframework.data.redis.core.RedisKeyValueAdapter;
 import org.springframework.data.redis.core.convert.RedisConverter;
 import org.springframework.data.repository.query.ParameterAccessor;
@@ -53,12 +55,26 @@ import org.springframework.util.ClassUtils;
  */
 public class RedisPartTreeQuery extends KeyValuePartTreeQuery {
 
-	private final RedisKeyValueAdapter adapter;
+	private final RedisConverter converter;
 
 	public RedisPartTreeQuery(QueryMethod queryMethod, ValueExpressionDelegate valueExpressionDelegate,
 			KeyValueOperations template, Class<? extends AbstractQueryCreator<?, ?>> queryCreator) {
 		super(queryMethod, valueExpressionDelegate, template, queryCreator);
-		this.adapter = (RedisKeyValueAdapter) template.getKeyValueAdapter();
+		this.converter = getConverter(template.getKeyValueAdapter());
+	}
+
+	private static RedisConverter getConverter(KeyValueAdapter adapter) {
+
+		if (adapter instanceof RedisKeyValueAdapter redisAdapter) {
+			return redisAdapter.getConverter();
+		}
+
+		if (adapter instanceof RedisHashStore store) {
+			return store.getConverter();
+		}
+
+		throw new IllegalArgumentException(
+				"Cannot obtain RedisConverter from %s".formatted(ClassUtils.getDescriptiveType(adapter)));
 	}
 
 	@Override
@@ -68,7 +84,6 @@ public class RedisPartTreeQuery extends KeyValuePartTreeQuery {
 		KeyValueQuery<?> query = prepareQuery(parameters);
 		ResultProcessor processor = getQueryMethod().getResultProcessor().withDynamicProjection(accessor);
 
-		RedisConverter converter = adapter.getConverter();
 		Converter<Object, Object> resultPostProcessor = new ResultProcessingConverter(processor,
 				converter.getMappingContext(), converter.getEntityInstantiators());
 

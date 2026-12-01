@@ -35,20 +35,29 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.data.annotation.Id;
 import org.springframework.data.annotation.Reference;
 import org.springframework.data.annotation.TypeAlias;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.geo.Distance;
+import org.springframework.data.geo.Metrics;
 import org.springframework.data.geo.Point;
 import org.springframework.data.keyvalue.annotation.KeySpace;
+import org.springframework.data.keyvalue.core.query.KeyValueQuery;
 import org.springframework.data.redis.connection.RedisConnection;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.data.redis.connection.lettuce.extension.LettuceConnectionFactoryExtension;
 import org.springframework.data.redis.core.RedisKeyValueAdapter.EnableKeyspaceEvents;
 import org.springframework.data.redis.core.RedisKeyValueAdapter.ShadowCopy;
+import org.springframework.data.redis.core.convert.Bucket;
 import org.springframework.data.redis.core.convert.KeyspaceConfiguration;
 import org.springframework.data.redis.core.convert.MappingConfiguration;
+import org.springframework.data.redis.core.convert.RedisData;
+import org.springframework.data.redis.core.convert.SimpleIndexedPropertyValue;
 import org.springframework.data.redis.core.index.GeoIndexed;
 import org.springframework.data.redis.core.index.IndexConfiguration;
 import org.springframework.data.redis.core.index.Indexed;
 import org.springframework.data.redis.core.mapping.RedisMappingContext;
 import org.springframework.data.redis.core.types.Expiration;
+import org.springframework.data.redis.repository.query.RedisOperationChain;
+import org.springframework.data.redis.repository.query.RedisOperationChain.NearPath;
 import org.springframework.data.redis.test.condition.EnabledIfLongRunningTest;
 
 /**
@@ -64,15 +73,15 @@ public class RedisKeyValueAdapterTests {
 
 	private RedisKeyValueAdapter adapter;
 	private StringRedisTemplate template;
-	private RedisConnectionFactory connectionFactory;
+	private final RedisConnectionFactory connectionFactory;
 	private RedisMappingContext mappingContext;
 
-	public RedisKeyValueAdapterTests(RedisConnectionFactory connectionFactory) throws Exception {
+	public RedisKeyValueAdapterTests(RedisConnectionFactory connectionFactory) {
 		this.connectionFactory = connectionFactory;
 	}
 
 	@BeforeEach
-	void setUp() {
+	void setUp() throws Exception {
 
 		template = new StringRedisTemplate(connectionFactory);
 		template.afterPropertiesSet();
@@ -531,6 +540,103 @@ public class RedisKeyValueAdapterTests {
 		assertThat(template.opsForSet().isMember("persons:mat:idx", "persons:firstname:mat")).isTrue();
 	}
 
+	@Test // DATAREDIS-533
+	void putShouldCreateGeoIndexCorrectly() {
+
+		Person tam = new Person();
+		tam.id = "1";
+		tam.firstname = "tam";
+		tam.address = new Address();
+		tam.address.location = new Point(10, 20);
+
+		adapter.put("1", tam, "persons");
+
+		assertThat(template.opsForZSet().score("persons:address:location", "1")).isNotNull();
+	}
+
+	@Test // DATAREDIS-533
+	void deleteShouldRemoveGeoIndexCorrectly() {
+
+		Person tam = new Person();
+		tam.id = "1";
+		tam.firstname = "tam";
+		tam.address = new Address();
+		tam.address.location = new Point(10, 20);
+
+		adapter.put("1", tam, "persons");
+
+		adapter.delete("1", "persons", Person.class);
+
+		assertThat(template.opsForZSet().score("persons:address:location", "1")).isNull();
+	}
+
+	@Test // DATAREDIS-1091
+	void phantomKeyNotInsertedOnPutWhenShadowCopyIsTurnedOff() {
+
+		RedisMappingContext mappingContext = new RedisMappingContext(
+				new MappingConfiguration(new IndexConfiguration(), new KeyspaceConfiguration()));
+		mappingContext.afterPropertiesSet();
+
+		RedisKeyValueAdapter kvAdapter = new RedisKeyValueAdapter(template, mappingContext);
+		kvAdapter.setShadowCopy(ShadowCopy.OFF);
+
+		ExpiringPerson rand = new ExpiringPerson();
+		rand.age = 24;
+		rand.ttl = 3000L;
+
+		kvAdapter.put("1", rand, "persons");
+
+		assertThat(template.hasKey("persons:1:phantom")).isFalse();
+	}
+
+	@Test // DATAREDIS-1091
+	void phantomKeyInsertedOnPutWhenShadowCopyIsTurnedOn() {
+
+		RedisMappingContext mappingContext = new RedisMappingContext(
+				new MappingConfiguration(new IndexConfiguration(), new KeyspaceConfiguration()));
+		mappingContext.afterPropertiesSet();
+
+		RedisKeyValueAdapter kvAdapter = new RedisKeyValueAdapter(template, mappingContext);
+		kvAdapter.setShadowCopy(ShadowCopy.ON);
+
+		ExpiringPerson rand = new ExpiringPerson();
+		rand.age = 24;
+		rand.ttl = 3000L;
+
+		kvAdapter.put("1", rand, "persons");
+
+		assertThat(template.hasKey("persons:1:phantom")).isTrue();
+	}
+
+	@Test // DATAREDIS-1091
+	void phantomKeyInsertedOnPutWhenShadowCopyIsInDefaultAndKeyspaceNotificationEnabled() {
+
+		ExpiringPerson rand = new ExpiringPerson();
+		rand.age = 24;
+		rand.ttl = 3000L;
+
+		adapter.put("1", rand, "persons");
+
+		assertThat(template.hasKey("persons:1:phantom")).isTrue();
+	}
+
+	@Test // GH-1955
+	void phantomKeyIsDeletedWhenPutWithNegativeTimeToLiveAndOldEntryTimeToLiveWasPositiveAndWhenShadowCopyIsTurnedOn() {
+
+		ExpiringPerson rand = new ExpiringPerson();
+		rand.ttl = 3000L;
+
+		adapter.put("1", rand, "persons");
+
+		assertThat(template.getExpire("persons:1:phantom")).isPositive();
+
+		rand.ttl = -1L;
+
+		adapter.put("1", rand, "persons");
+
+		assertThat(template.hasKey("persons:1:phantom")).isFalse();
+	}
+
 	@Test // DATAREDIS-471
 	void updateShouldAlterIndexDataCorrectly() {
 
@@ -632,6 +738,24 @@ public class RedisKeyValueAdapterTests {
 		assertThat(template.opsForSet().isMember("persons:address.country:andor", "1")).isFalse();
 	}
 
+	@Test
+	void updateShouldRemoveComplexObjectReplacedByByteArray() {
+
+		WithPayload source = new WithPayload();
+		source.payload = new Address();
+		((Address) source.payload).city = "emond's field";
+
+		adapter.put("1", source, "payloads");
+
+		PartialUpdate<WithPayload> update = new PartialUpdate<>("1", WithPayload.class) //
+				.set("payload", "raw".getBytes());
+
+		adapter.update(update);
+
+		assertThat(template.opsForHash().keys("payloads:1")).containsExactlyInAnyOrder("_class", "payload");
+		assertThat(template.opsForHash().get("payloads:1", "payload")).isEqualTo("raw");
+	}
+
 	@Test // DATAREDIS-471
 	void updateShouldRemoveSimpleListValuesCorrectly() {
 
@@ -712,36 +836,6 @@ public class RedisKeyValueAdapterTests {
 	}
 
 	@Test // DATAREDIS-533
-	void putShouldCreateGeoIndexCorrectly() {
-
-		Person tam = new Person();
-		tam.id = "1";
-		tam.firstname = "tam";
-		tam.address = new Address();
-		tam.address.location = new Point(10, 20);
-
-		adapter.put("1", tam, "persons");
-
-		assertThat(template.opsForZSet().score("persons:address:location", "1")).isNotNull();
-	}
-
-	@Test // DATAREDIS-533
-	void deleteShouldRemoveGeoIndexCorrectly() {
-
-		Person tam = new Person();
-		tam.id = "1";
-		tam.firstname = "tam";
-		tam.address = new Address();
-		tam.address.location = new Point(10, 20);
-
-		adapter.put("1", tam, "persons");
-
-		adapter.delete("1", "persons", Person.class);
-
-		assertThat(template.opsForZSet().score("persons:address:location", "1")).isNull();
-	}
-
-	@Test // DATAREDIS-533
 	void updateShouldAlterGeoIndexCorrectlyOnDelete() {
 
 		Person tam = new Person();
@@ -783,73 +877,6 @@ public class RedisKeyValueAdapterTests {
 		assertThat(updatedLocation.getY()).isCloseTo(18D, offset(0.005));
 	}
 
-	@Test // DATAREDIS-1091
-	void phantomKeyNotInsertedOnPutWhenShadowCopyIsTurnedOff() {
-
-		RedisMappingContext mappingContext = new RedisMappingContext(
-				new MappingConfiguration(new IndexConfiguration(), new KeyspaceConfiguration()));
-		mappingContext.afterPropertiesSet();
-
-		RedisKeyValueAdapter kvAdapter = new RedisKeyValueAdapter(template, mappingContext);
-		kvAdapter.setShadowCopy(ShadowCopy.OFF);
-
-		ExpiringPerson rand = new ExpiringPerson();
-		rand.age = 24;
-		rand.ttl = 3000L;
-
-		kvAdapter.put("1", rand, "persons");
-
-		assertThat(template.hasKey("persons:1:phantom")).isFalse();
-	}
-
-	@Test // DATAREDIS-1091
-	void phantomKeyInsertedOnPutWhenShadowCopyIsTurnedOn() {
-
-		RedisMappingContext mappingContext = new RedisMappingContext(
-				new MappingConfiguration(new IndexConfiguration(), new KeyspaceConfiguration()));
-		mappingContext.afterPropertiesSet();
-
-		RedisKeyValueAdapter kvAdapter = new RedisKeyValueAdapter(template, mappingContext);
-		kvAdapter.setShadowCopy(ShadowCopy.ON);
-
-		ExpiringPerson rand = new ExpiringPerson();
-		rand.age = 24;
-		rand.ttl = 3000L;
-
-		kvAdapter.put("1", rand, "persons");
-
-		assertThat(template.hasKey("persons:1:phantom")).isTrue();
-	}
-
-	@Test // DATAREDIS-1091
-	void phantomKeyInsertedOnPutWhenShadowCopyIsInDefaultAndKeyspaceNotificationEnabled() {
-
-		ExpiringPerson rand = new ExpiringPerson();
-		rand.age = 24;
-		rand.ttl = 3000L;
-
-		adapter.put("1", rand, "persons");
-
-		assertThat(template.hasKey("persons:1:phantom")).isTrue();
-	}
-
-	@Test // GH-1955
-	void phantomKeyIsDeletedWhenPutWithNegativeTimeToLiveAndOldEntryTimeToLiveWasPositiveAndWhenShadowCopyIsTurnedOn() {
-
-		ExpiringPerson rand = new ExpiringPerson();
-		rand.ttl = 3000L;
-
-		adapter.put("1", rand, "persons");
-
-		assertThat(template.getExpire("persons:1:phantom")).isPositive();
-
-		rand.ttl = -1L;
-
-		adapter.put("1", rand, "persons");
-
-		assertThat(template.hasKey("persons:1:phantom")).isFalse();
-	}
-
 	@Test // GH-1955
 	void updateWithRefreshTtlAndWithoutPositiveTtlShouldDeletePhantomKey() {
 
@@ -876,6 +903,116 @@ public class RedisKeyValueAdapterTests {
 	 * @throws TimeoutException
 	 * @throws InterruptedException
 	 */
+	@Test
+	void putShouldStoreRedisDataAsIs() {
+
+		RedisData data = new RedisData(Bucket.newBucketFromStringMap(Map.of("firstname", "rand")));
+		data.setKeyspace("persons");
+		data.addIndexedData(new SimpleIndexedPropertyValue("persons", "firstname", "rand"));
+
+		adapter.put("1", data, "persons");
+
+		assertThat(template.opsForHash().entries("persons:1")).containsExactly(entry("firstname", "rand"));
+		assertThat(template.opsForSet().isMember("persons", "1")).isTrue();
+		assertThat(template.opsForSet().isMember("persons:firstname:rand", "1")).isTrue();
+	}
+
+	@Test
+	void findShouldSortBeforePaging() {
+
+		for (String name : List.of("egwene", "moiraine", "aviendha", "nynaeve", "rand")) {
+
+			Named named = new Named();
+			named.id = name;
+			named.name = name;
+			adapter.put(name, named, "named");
+		}
+
+		KeyValueQuery<RedisOperationChain> query = new KeyValueQuery<>(Sort.by("name"));
+		query.setOffset(0);
+		query.setRows(2);
+
+		assertThat(adapter.find(query, "named", Named.class)).extracting(Named::getName).containsExactly("aviendha",
+				"egwene");
+	}
+
+	@Test
+	void countShouldMatchFindForOverlappingCriteria() {
+
+		Person rand = new Person();
+		rand.id = "1";
+		rand.firstname = "rand";
+		rand.address = new Address();
+		rand.address.country = "andor";
+		adapter.put("1", rand, "persons");
+
+		RedisOperationChain chain = new RedisOperationChain();
+		chain.sismember("firstname", "rand");
+		chain.orSismember("address.country", "andor");
+		KeyValueQuery<RedisOperationChain> query = new KeyValueQuery<>(chain);
+
+		assertThat(adapter.find(query, "persons", Person.class)).hasSize(1);
+		assertThat(adapter.count(query, "persons")).isOne();
+	}
+
+	@Test
+	void countShouldConsiderIdCriteria() {
+
+		Person rand = new Person();
+		rand.id = "1";
+		rand.firstname = "rand";
+		adapter.put("1", rand, "persons");
+
+		RedisOperationChain existing = new RedisOperationChain();
+		existing.sismember("id", "1");
+		RedisOperationChain absent = new RedisOperationChain();
+		absent.sismember("id", "2");
+
+		assertThat(adapter.count(new KeyValueQuery<>(existing), "persons")).isOne();
+		assertThat(adapter.count(new KeyValueQuery<>(absent), "persons")).isZero();
+	}
+
+	@Test
+	void findShouldIntersectIdWithFurtherCriteria() {
+
+		Person rand = new Person();
+		rand.id = "1";
+		rand.firstname = "rand";
+		adapter.put("1", rand, "persons");
+
+		RedisOperationChain matching = new RedisOperationChain();
+		matching.sismember("id", "1");
+		matching.sismember("firstname", "rand");
+		RedisOperationChain mismatching = new RedisOperationChain();
+		mismatching.sismember("id", "1");
+		mismatching.sismember("firstname", "mat");
+
+		assertThat(adapter.find(new KeyValueQuery<>(matching), "persons", Person.class)).hasSize(1);
+		assertThat(adapter.find(new KeyValueQuery<>(mismatching), "persons", Person.class)).isEmpty();
+	}
+
+	@Test
+	void findShouldPageAndCountNearResults() {
+
+		for (int i = 0; i < 3; i++) {
+
+			Person person = new Person();
+			person.id = "" + i;
+			person.address = new Address();
+			person.address.location = new Point(10 + i * 0.1, 20);
+			adapter.put(person.id, person, "persons");
+		}
+
+		RedisOperationChain chain = new RedisOperationChain();
+		chain.near(new NearPath("address.location", new Point(10, 20), new Distance(200, Metrics.KILOMETERS)));
+		KeyValueQuery<RedisOperationChain> query = new KeyValueQuery<>(chain);
+		query.setOffset(1);
+		query.setRows(1);
+
+		assertThat(adapter.find(query, "persons", Person.class)).hasSize(1);
+		assertThat(adapter.count(new KeyValueQuery<>(chain), "persons")).isEqualTo(3);
+	}
+
 	private static void waitUntilKeyIsGone(RedisTemplate<String, ?> template, String key)
 			throws TimeoutException, InterruptedException {
 		waitUntilKeyIsGone(template, key, 5, TimeUnit.SECONDS);
@@ -968,6 +1105,24 @@ public class RedisKeyValueAdapterTests {
 
 		@Id String id;
 		String name;
+	}
+
+	@KeySpace("payloads")
+	static class WithPayload {
+
+		@Id String id;
+		Object payload;
+	}
+
+	@KeySpace("named")
+	static class Named {
+
+		@Id String id;
+		String name;
+
+		public String getName() {
+			return name;
+		}
 	}
 
 	@KeySpace("withexpiration")

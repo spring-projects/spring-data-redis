@@ -23,13 +23,7 @@ import org.jspecify.annotations.Nullable;
 
 import org.springframework.data.convert.CustomConversions;
 import org.springframework.data.core.TypeInformation;
-import org.springframework.data.redis.core.convert.IndexResolver;
-import org.springframework.data.redis.core.convert.IndexedData;
-import org.springframework.data.redis.core.convert.MappingRedisConverter;
-import org.springframework.data.redis.core.convert.RedisConverter;
-import org.springframework.data.redis.core.convert.RedisCustomConversions;
-import org.springframework.data.redis.core.convert.RedisData;
-import org.springframework.data.redis.core.convert.ReferenceResolver;
+import org.springframework.data.redis.core.convert.*;
 import org.springframework.data.redis.core.mapping.RedisMappingContext;
 import org.springframework.lang.Contract;
 import org.springframework.util.Assert;
@@ -77,6 +71,8 @@ public class ObjectHashMapper implements HashMapper<Object, byte[], byte[]> {
 
 	private final RedisConverter converter;
 
+	private final HashDialect layout;
+
 	/**
 	 * Creates new {@link ObjectHashMapper}.
 	 */
@@ -95,6 +91,7 @@ public class ObjectHashMapper implements HashMapper<Object, byte[], byte[]> {
 
 		Assert.notNull(converter, "Converter must not be null");
 		this.converter = converter;
+		this.layout = new SimpleRedisHashDialect(converter);
 	}
 
 	/**
@@ -110,7 +107,8 @@ public class ObjectHashMapper implements HashMapper<Object, byte[], byte[]> {
 		mappingConverter.setCustomConversions(customConversions == null ? new RedisCustomConversions() : customConversions);
 		mappingConverter.afterPropertiesSet();
 
-		converter = mappingConverter;
+		this.converter = mappingConverter;
+		this.layout = new SimpleRedisHashDialect(converter);
 	}
 
 	/**
@@ -146,8 +144,11 @@ public class ObjectHashMapper implements HashMapper<Object, byte[], byte[]> {
 			return Collections.emptyMap();
 		}
 
+		RedisDocument document = RedisDocument.create();
 		RedisData sink = new RedisData();
-		converter.write(source, sink);
+		converter.writeDocument(source, document);
+		layout.write(document, sink.getBucket());
+
 		return sink.getBucket().rawMap();
 	}
 
@@ -159,7 +160,9 @@ public class ObjectHashMapper implements HashMapper<Object, byte[], byte[]> {
 			return null;
 		}
 
-		return converter.read(Object.class, new RedisData(hash));
+		RedisDocument document = layout.read(Object.class, Bucket.newBucketFromRawMap(hash));
+
+		return converter.readDocument(Object.class, document);
 	}
 
 	/**

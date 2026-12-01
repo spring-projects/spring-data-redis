@@ -15,70 +15,55 @@
  */
 package org.springframework.data.redis.core;
 
+import static java.nio.charset.StandardCharsets.*;
 import static org.assertj.core.api.Assertions.*;
-import static org.mockito.Mockito.*;
 
-import java.nio.charset.Charset;
-import java.util.Arrays;
-import java.util.Collections;
-import java.util.LinkedHashSet;
+import java.util.List;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.ArgumentCaptor;
-import org.mockito.Mock;
-import org.mockito.junit.jupiter.MockitoExtension;
-import org.mockito.junit.jupiter.MockitoSettings;
-import org.mockito.quality.Strictness;
+
 import org.springframework.core.convert.converter.Converter;
 import org.springframework.core.convert.support.GenericConversionService;
 import org.springframework.dao.InvalidDataAccessApiUsageException;
-import org.springframework.data.redis.connection.RedisConnection;
 import org.springframework.data.redis.core.convert.GeoIndexedPropertyValue;
 import org.springframework.data.redis.core.convert.IndexedData;
 import org.springframework.data.redis.core.convert.MappingRedisConverter;
-import org.springframework.data.redis.core.convert.PathIndexResolver;
-import org.springframework.data.redis.core.convert.ReferenceResolver;
 import org.springframework.data.redis.core.convert.SimpleIndexedPropertyValue;
 import org.springframework.data.redis.core.mapping.RedisMappingContext;
+import org.springframework.data.redis.test.connection.MockRedisConnection;
 import org.springframework.util.ObjectUtils;
 
 /**
  * @author Christoph Strobl
  * @author Rob Winch
  */
-@ExtendWith(MockitoExtension.class)
-@MockitoSettings(strictness = Strictness.LENIENT)
-class IndexWriterUnitTests {
+class SecondaryIndexWriterUnitTests {
 
-	private static final Charset CHARSET = Charset.forName("UTF-8");
 	private static final String KEYSPACE = "persons";
-	private static final String KEY = "key-1";
-	private static final byte[] KEY_BIN = KEY.getBytes(CHARSET);
-	private IndexWriter writer;
+	private static final byte[] KEY_BIN = "key-1".getBytes(UTF_8);
+	private final MockRedisConnection connection = MockRedisConnection.create();
+	private SecondaryIndexWriter writer;
 	private MappingRedisConverter converter;
-
-	@Mock RedisConnection connectionMock;
-	@Mock ReferenceResolver referenceResolverMock;
 
 	@BeforeEach
 	void setUp() {
 
-		converter = new MappingRedisConverter(new RedisMappingContext(), new PathIndexResolver(), referenceResolverMock);
+		converter = new MappingRedisConverter(new RedisMappingContext());
 		converter.afterPropertiesSet();
 
-		writer = new IndexWriter(connectionMock, converter);
+		writer = new SecondaryIndexWriter(connection, converter);
 	}
 
 	@Test // DATAREDIS-425
 	void addKeyToIndexShouldInvokeSaddCorrectly() {
 
+		connection.whenCommand("SADD").thenReturn(1L);
+
 		writer.addKeyToIndex(KEY_BIN, new SimpleIndexedPropertyValue(KEYSPACE, "firstname", "Rand"));
 
-		verify(connectionMock).sAdd(eq("persons:firstname:Rand".getBytes(CHARSET)), eq(KEY_BIN));
-		verify(connectionMock).sAdd(eq("persons:key-1:idx".getBytes(CHARSET)),
-				eq("persons:firstname:Rand".getBytes(CHARSET)));
+		assertThat(connection).containsOnlyOnce("SADD persons:firstname:Rand key-1")
+				.containsOnlyOnce("SADD persons:key-1:idx persons:firstname:Rand");
 	}
 
 	@Test // DATAREDIS-425
@@ -89,24 +74,24 @@ class IndexWriterUnitTests {
 	@Test // DATAREDIS-425
 	void removeKeyFromExistingIndexesShouldCheckForExistingIndexesForPath() {
 
+		connection.whenCommand("KEYS *").thenReturnSet();
+
 		writer.removeKeyFromExistingIndexes(KEY_BIN, new StubIndxedData());
 
-		verify(connectionMock).keys(eq(("persons:address.city:*").getBytes(CHARSET)));
-		verifyNoMoreInteractions(connectionMock);
+		assertThat(connection).containsOnlyOnce("KEYS persons:address\\.city:\\*");
 	}
 
 	@Test // DATAREDIS-425
 	void removeKeyFromExistingIndexesShouldRemoveKeyFromAllExistingIndexesForPath() {
 
-		byte[] indexKey1 = "persons:firstname:rand".getBytes(CHARSET);
-		byte[] indexKey2 = "persons:firstname:mat".getBytes(CHARSET);
-
-		when(connectionMock.keys(any(byte[].class))).thenReturn(new LinkedHashSet<>(Arrays.asList(indexKey1, indexKey2)));
+		connection.whenCommand("KEYS persons:address\\.city:\\*").thenReturnSet("persons:address.city:tear",
+				"persons:address.city:caemlyn");
+		connection.whenCommand("SREM").thenReturn(1L);
 
 		writer.removeKeyFromExistingIndexes(KEY_BIN, new StubIndxedData());
 
-		verify(connectionMock).sRem(indexKey1, KEY_BIN);
-		verify(connectionMock).sRem(indexKey2, KEY_BIN);
+		assertThat(connection).containsOnlyOnce("SREM persons:address\\.city:tear key-1")
+				.containsOnlyOnce("SREM persons:address\\.city:caemlyn key-1");
 	}
 
 	@Test // DATAREDIS-425
@@ -117,17 +102,12 @@ class IndexWriterUnitTests {
 	@Test // DATAREDIS-425
 	void removeAllIndexesShouldDeleteAllIndexKeys() {
 
-		byte[] indexKey1 = "persons:firstname:rand".getBytes(CHARSET);
-		byte[] indexKey2 = "persons:firstname:mat".getBytes(CHARSET);
-
-		when(connectionMock.keys(any(byte[].class))).thenReturn(new LinkedHashSet<>(Arrays.asList(indexKey1, indexKey2)));
+		connection.whenCommand("KEYS persons:\\*").thenReturnSet("persons:firstname:rand", "persons:firstname:mat");
+		connection.whenCommand("DEL").thenReturn(2L);
 
 		writer.removeAllIndexes(KEYSPACE);
 
-		ArgumentCaptor<byte[][]> captor = ArgumentCaptor.forClass(byte[][].class);
-
-		verify(connectionMock, times(1)).del(captor.capture());
-		assertThat(captor.getAllValues()).contains(new byte[][] { indexKey1, indexKey2 });
+		assertThat(connection).containsOnlyOnce("DEL").containsExactly("DEL persons:firstname:rand persons:firstname:mat");
 	}
 
 	@Test // DATAREDIS-425
@@ -139,6 +119,8 @@ class IndexWriterUnitTests {
 	@Test // DATAREDIS-425
 	void addToIndexShouldUseRegisteredConverterWhenAddingData() {
 
+		connection.whenCommand("SADD").thenReturn(1L);
+
 		DummyObject value = new DummyObject();
 		final String identityHexString = ObjectUtils.getIdentityHexString(value);
 
@@ -146,55 +128,51 @@ class IndexWriterUnitTests {
 
 			@Override
 			public byte[] convert(DummyObject source) {
-				return identityHexString.getBytes(CHARSET);
+				return identityHexString.getBytes(UTF_8);
 			}
 		});
 
 		writer.addKeyToIndex(KEY_BIN, new SimpleIndexedPropertyValue(KEYSPACE, "firstname", value));
 
-		verify(connectionMock).sAdd(eq(("persons:firstname:" + identityHexString).getBytes(CHARSET)), eq(KEY_BIN));
+		assertThat(connection).containsOnlyOnce("SADD persons:firstname:" + identityHexString + " key-1");
 	}
 
 	@Test // DATAREDIS-512
 	void createIndexShouldNotTryToRemoveExistingValues() {
 
-		when(connectionMock.keys(any(byte[].class)))
-				.thenReturn(new LinkedHashSet<>(Arrays.asList("persons:firstname:rand".getBytes(CHARSET))));
+		connection.whenCommand("SADD").thenReturn(1L);
 
-		writer.createIndexes(KEY_BIN,
-				Collections.<IndexedData> singleton(new SimpleIndexedPropertyValue(KEYSPACE, "firstname", "Rand")));
+		writer.createIndexes(KEY_BIN, List.of(new SimpleIndexedPropertyValue(KEYSPACE, "firstname", "Rand")));
 
-		verify(connectionMock).sAdd(eq("persons:firstname:Rand".getBytes(CHARSET)), eq(KEY_BIN));
-		verify(connectionMock).sAdd(eq("persons:key-1:idx".getBytes(CHARSET)),
-				eq("persons:firstname:Rand".getBytes(CHARSET)));
-		verify(connectionMock, never()).sRem(any(byte[].class), eq(KEY_BIN));
+		assertThat(connection).containsOnlyOnce("SADD persons:firstname:Rand key-1")
+				.containsOnlyOnce("SADD persons:key-1:idx persons:firstname:Rand").doesNotContain("SREM");
 	}
 
 	@Test // DATAREDIS-512
 	void updateIndexShouldRemoveExistingValues() {
 
-		when(connectionMock.keys(any(byte[].class)))
-				.thenReturn(new LinkedHashSet<>(Arrays.asList("persons:firstname:rand".getBytes(CHARSET))));
+		connection.whenCommand("KEYS persons:firstname:\\*").thenReturnSet("persons:firstname:rand");
+		connection.whenCommand("SREM").thenReturn(1L);
+		connection.whenCommand("SADD").thenReturn(1L);
 
-		writer.updateIndexes(KEY_BIN,
-				Collections.<IndexedData> singleton(new SimpleIndexedPropertyValue(KEYSPACE, "firstname", "Rand")));
+		writer.updateIndexes(KEY_BIN, List.of(new SimpleIndexedPropertyValue(KEYSPACE, "firstname", "Rand")));
 
-		verify(connectionMock).sAdd(eq("persons:firstname:Rand".getBytes(CHARSET)), eq(KEY_BIN));
-		verify(connectionMock).sAdd(eq("persons:key-1:idx".getBytes(CHARSET)),
-				eq("persons:firstname:Rand".getBytes(CHARSET)));
-		verify(connectionMock, times(1)).sRem(any(byte[].class), eq(KEY_BIN));
+		assertThat(connection).matches("""
+				SREM persons:firstname:rand key-1
+				SADD persons:firstname:Rand key-1
+				SADD persons:key-1:idx persons:firstname:Rand
+				""");
 	}
 
 	@Test // DATAREDIS-533
 	void removeGeoIndexShouldCallGeoRemove() {
 
-		byte[] indexKey1 = "persons:location".getBytes(CHARSET);
-
-		when(connectionMock.keys(any(byte[].class))).thenReturn(new LinkedHashSet<>(Arrays.asList(indexKey1)));
+		connection.whenCommand("KEYS persons:address:city:\\*").thenReturnSet("persons:location");
+		connection.whenCommand("ZREM").thenReturn(1L);
 
 		writer.removeKeyFromExistingIndexes(KEY_BIN, new GeoIndexedPropertyValue(KEYSPACE, "address.city", null));
 
-		verify(connectionMock).geoRemove(indexKey1, KEY_BIN);
+		assertThat(connection).containsExactly("ZREM persons:location key-1");
 	}
 
 	static class StubIndxedData implements IndexedData {
