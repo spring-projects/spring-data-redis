@@ -48,25 +48,22 @@ List<Object> txResults = redisOperations.execute(new SessionCallback<List<Object
 ----
 
 [[tx.spring]]
-== `@Transactional` Support
+== Participation in Spring-managed transactions
 
-A Spring-managed transaction is one started by a `PlatformTransactionManager`, for example through `@Transactional` or `TransactionTemplate`.
-`RedisTemplate` participates in managed Spring transactions according to its javadoc:org.springframework.data.redis.core.TransactionSupport[], configured with `setTransactionSupport(…)`:
+`RedisTemplate` can participate in transactions managed by a `PlatformTransactionManager`, for example when you use `@Transactional` or `TransactionTemplate`.
+Use `setTransactionSupport(…)` to configure participation with one of the following javadoc:org.springframework.data.redis.core.TransactionSupport[] settings:
 
-* `SUPPORTS` (default): Joins an ongoing Redis transaction, for example one started by a `RedisTemplate` using `SYNCHRONIZED`, but never starts one.
-* `SYNCHRONIZED`: Joins an ongoing Redis transaction or starts one (`MULTI`) when a Spring-managed transaction is active.
-It never creates a Spring-managed transaction.
-* `DISABLED`: Never joins the Redis transaction of a Spring-managed transaction, so commands are executed immediately and are not rolled back.
-Operations inside a `SessionCallback`, including its `MULTI`/`EXEC`, are unaffected.
+* `SUPPORTS` (default): Participate in an existing Redis transaction but never start one.
+Execute commands directly transactionally if no transaction exists.
+* `SYNCHRONIZED`: Synchronize the Redis connection with the current Spring-managed transaction.
+For a read-write transaction, participate in an existing Redis transaction or start one with `MULTI`. `SYNCHRONIZED` never creates a Spring-managed transaction.
+* `DISABLED`: Execute commands independently of Spring-managed transactions.
+You can still use `MULTI` and `EXEC` yourself within a `SessionCallback`.
 
-Redis transactions are bound to the current thread.
-If the transaction finishes without errors, the Redis transaction gets commited with `EXEC`, otherwise rolled back with `DISCARD`.
-Redis transactions are batch-oriented.
-Commands issued during an ongoing transaction are queued and only applied when committing the transaction.
-
-Spring Data Redis distinguishes between read-only and write commands in an ongoing transaction.
-Read-only commands, such as `KEYS`, are piped to a fresh (non-thread-bound) `RedisConnection` to allow reads.
-Write commands are queued by `RedisTemplate` and applied upon commit.
+With `SYNCHRONIZED`, Spring Data Redis binds the `RedisConnection` to the current thread for the duration of the Spring-managed transaction.
+In a read-write transaction, Redis queues write commands, and Spring Data Redis executes read-only commands such as `KEYS` on a separate connection.
+Spring Data Redis issues `EXEC` to execute the queued commands on when the transaction manager commits its managed transaction.
+If the transaction rolls back or its outcome is unknown, Spring Data Redis issues `DISCARD`.
 
 The following example shows how to configure transaction management:
 

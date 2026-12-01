@@ -203,7 +203,7 @@ public abstract class RedisConnectionUtils {
 
 		RedisConnectionHolder conHolder = (RedisConnectionHolder) TransactionSynchronizationManager.getResource(factory);
 
-		if (transactionSupport == TransactionSupport.DISABLED && conHolder != null && conHolder.isTransactionActive()) {
+		if (!transactionSupport.isEnabled() && conHolder != null && conHolder.isTransactionActive()) {
 			return doGetSeparateConnection(factory, allowCreate, bind);
 		}
 
@@ -226,7 +226,7 @@ public abstract class RedisConnectionUtils {
 		RedisConnection connection = fetchConnection(factory);
 
 		boolean bindSynchronization = TransactionSynchronizationManager.isActualTransactionActive()
-				&& transactionSupport == TransactionSupport.SYNCHRONIZED;
+				&& transactionSupport.bindSynchronization();
 
 		if (bind || bindSynchronization) {
 
