@@ -1177,6 +1177,8 @@ public class LettuceConnection extends AbstractRedisConnection {
 			COMMAND_OUTPUT_TYPE_MAPPING.put(HPERSIST, IntegerListOutput.class);
 			COMMAND_OUTPUT_TYPE_MAPPING.put(HTTL, IntegerListOutput.class);
 			COMMAND_OUTPUT_TYPE_MAPPING.put(HPTTL, IntegerListOutput.class);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(XACKDEL, IntegerListOutput.class);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(XDELEX, IntegerListOutput.class);
 
 			// DOUBLE
 			COMMAND_OUTPUT_TYPE_MAPPING.put(HINCRBYFLOAT, DoubleOutput.class);
@@ -1285,10 +1287,6 @@ public class LettuceConnection extends AbstractRedisConnection {
 			COMMAND_OUTPUT_TYPE_MAPPING.put(SINTER, ValueSetOutput.class);
 			COMMAND_OUTPUT_TYPE_MAPPING.put(SMEMBERS, ValueSetOutput.class);
 			COMMAND_OUTPUT_TYPE_MAPPING.put(SUNION, ValueSetOutput.class);
-
-			// ENUM SET
-			COMMAND_OUTPUT_TYPE_MAPPING.put(XACKDEL, EnumSetOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(XDELEX, EnumSetOutput.class);
 		}
 
 		/**
