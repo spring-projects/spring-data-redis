@@ -53,6 +53,7 @@ import org.springframework.data.redis.core.Cursor;
 import org.springframework.data.redis.core.ScanCursor;
 import org.springframework.data.redis.core.ScanIteration;
 import org.springframework.data.redis.core.ScanOptions;
+import org.springframework.data.redis.core.types.Expirations.TimeToLive;
 import org.springframework.util.Assert;
 import org.springframework.util.ObjectUtils;
 
@@ -61,8 +62,8 @@ import org.springframework.util.ObjectUtils;
  * @author Mark Paluch
  * @author ihaohong
  * @author Dan Smith
- * @since 2.0
  * @author Sohyeon An
+ * @since 2.0
  */
 @NullUnmarked
 class JedisClusterKeyCommands implements RedisKeyCommands {
@@ -245,16 +246,13 @@ class JedisClusterKeyCommands implements RedisKeyCommands {
 
 		if (value != null && value.length > 0) {
 
-			Long ttl = pTtl(oldKey);
-			Assert.state(ttl != null, "Time to live must not be null");
+			Long ttl = restoreTtl(oldKey);
 
-			if (ttl == -2) {
+			if (ttl == null) {
 				return;
 			}
 
-			// RESTORE uses zero for persistent keys; a PTTL of zero is about to expire.
-			long ttlToRestore = ttl == -1 ? 0 : Math.max(1, ttl);
-			restore(newKey, ttlToRestore, value, true);
+			restore(newKey, ttl, value, true);
 			del(oldKey);
 		}
 	}
@@ -278,20 +276,40 @@ class JedisClusterKeyCommands implements RedisKeyCommands {
 
 		if (value != null && value.length > 0 && !exists(targetKey)) {
 
-			Long ttl = pTtl(sourceKey);
-			Assert.state(ttl != null, "Time to live must not be null");
+			Long ttl = restoreTtl(sourceKey);
 
-			if (ttl == -2) {
+			if (ttl == null) {
 				return Boolean.FALSE;
 			}
 
-			// RESTORE uses zero for persistent keys; a PTTL of zero is about to expire.
-			long ttlToRestore = ttl == -1 ? 0 : Math.max(1, ttl);
-			restore(targetKey, ttlToRestore, value);
+			restore(targetKey, ttl, value);
 			del(sourceKey);
 			return Boolean.TRUE;
 		}
 		return Boolean.FALSE;
+	}
+
+	/**
+	 * Map the {@code PTTL} of {@code key} to the TTL argument of {@code RESTORE}, which uses {@code 0} for "no expiry".
+	 * <ul>
+	 * <li>{@code -2} (missing, e.g. expired after {@code DUMP}): {@literal null}</li>
+	 * <li>{@code -1} (persistent): {@code 0}</li>
+	 * <li>{@code 0} (expires within 1 ms): {@code 1}, to keep the key expiring</li>
+	 * </ul>
+	 */
+	private @Nullable Long restoreTtl(byte[] key) {
+
+		long ttl = pTtl(key);
+
+		if (ttl == TimeToLive.MISSING.raw()) {
+			return null;
+		}
+
+		if (ttl == TimeToLive.PERSISTENT.raw()) {
+			return 0L;
+		}
+
+		return Math.max(1, ttl);
 	}
 
 	@Override
