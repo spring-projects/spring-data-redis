@@ -40,7 +40,6 @@ import io.lettuce.core.protocol.ProtocolKeyword;
 import io.lettuce.core.pubsub.StatefulRedisPubSubConnection;
 import io.lettuce.core.sentinel.api.StatefulRedisSentinelConnection;
 
-import java.lang.reflect.Constructor;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -50,11 +49,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Queue;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 import org.apache.commons.logging.Log;
@@ -63,7 +62,6 @@ import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.NullUnmarked;
 import org.jspecify.annotations.Nullable;
 
-import org.springframework.beans.BeanUtils;
 import org.springframework.core.convert.converter.Converter;
 import org.springframework.dao.DataAccessException;
 import org.springframework.dao.InvalidDataAccessApiUsageException;
@@ -79,7 +77,6 @@ import org.springframework.data.redis.core.Cursor.CursorId;
 import org.springframework.data.redis.core.RedisCommand;
 import org.springframework.lang.Contract;
 import org.springframework.util.Assert;
-import org.springframework.util.ClassUtils;
 import org.springframework.util.ObjectUtils;
 
 /**
@@ -104,6 +101,7 @@ import org.springframework.util.ObjectUtils;
  * @author ihaohong
  * @author John Blum
  * @author Jaeik Jeong
+ * @author Moritz Halbritter
  */
 @NullUnmarked
 public class LettuceConnection extends AbstractRedisConnection {
@@ -1104,178 +1102,174 @@ public class LettuceConnection extends AbstractRedisConnection {
 	 */
 	static class TypeHints {
 
-		@SuppressWarnings("rawtypes") //
-		private static final Map<ProtocolKeyword, Class<? extends CommandOutput>> COMMAND_OUTPUT_TYPE_MAPPING = new HashMap<>();
-
-		@SuppressWarnings("rawtypes") //
-		private static final Map<Class<?>, Constructor<CommandOutput>> CONSTRUCTORS = new ConcurrentHashMap<>();
+		private static final Map<ProtocolKeyword, Function<RedisCodec<byte[], byte[]>, CommandOutput<?, ?, ?>>> COMMAND_OUTPUT_TYPE_MAPPING = new HashMap<>();
 
 		static {
 			// INTEGER
-			COMMAND_OUTPUT_TYPE_MAPPING.put(BITCOUNT, IntegerOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(BITOP, IntegerOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(BITPOS, IntegerOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(DBSIZE, IntegerOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(DECR, IntegerOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(DECRBY, IntegerOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(DEL, IntegerOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(GETBIT, IntegerOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(HDEL, IntegerOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(HINCRBY, IntegerOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(HLEN, IntegerOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(HSTRLEN, IntegerOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(INCR, IntegerOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(INCRBY, IntegerOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(LINSERT, IntegerOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(LLEN, IntegerOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(LPUSH, IntegerOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(LPOS, IntegerOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(LPUSHX, IntegerOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(LREM, IntegerOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(PTTL, IntegerOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(PUBLISH, IntegerOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(RPUSH, IntegerOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(RPUSHX, IntegerOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(SADD, IntegerOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(SCARD, IntegerOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(SDIFFSTORE, IntegerOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(SETBIT, IntegerOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(SETRANGE, IntegerOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(SINTERSTORE, IntegerOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(SREM, IntegerOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(SUNIONSTORE, IntegerOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(STRLEN, IntegerOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(TTL, IntegerOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(XLEN, IntegerOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(XTRIM, IntegerOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(ZADD, IntegerOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(ZCARD, IntegerOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(ZCOUNT, IntegerOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(ZINTERSTORE, IntegerOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(ZRANK, IntegerOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(ZREM, IntegerOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(ZREMRANGEBYRANK, IntegerOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(ZREMRANGEBYSCORE, IntegerOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(ZREVRANK, IntegerOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(ZUNIONSTORE, IntegerOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(PFCOUNT, IntegerOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(PFMERGE, IntegerOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(PFADD, IntegerOutput.class);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(BITCOUNT, IntegerOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(BITOP, IntegerOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(BITPOS, IntegerOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(DBSIZE, IntegerOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(DECR, IntegerOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(DECRBY, IntegerOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(DEL, IntegerOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(GETBIT, IntegerOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(HDEL, IntegerOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(HINCRBY, IntegerOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(HLEN, IntegerOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(HSTRLEN, IntegerOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(INCR, IntegerOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(INCRBY, IntegerOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(LINSERT, IntegerOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(LLEN, IntegerOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(LPUSH, IntegerOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(LPOS, IntegerOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(LPUSHX, IntegerOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(LREM, IntegerOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(PTTL, IntegerOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(PUBLISH, IntegerOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(RPUSH, IntegerOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(RPUSHX, IntegerOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(SADD, IntegerOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(SCARD, IntegerOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(SDIFFSTORE, IntegerOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(SETBIT, IntegerOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(SETRANGE, IntegerOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(SINTERSTORE, IntegerOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(SREM, IntegerOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(SUNIONSTORE, IntegerOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(STRLEN, IntegerOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(TTL, IntegerOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(XLEN, IntegerOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(XTRIM, IntegerOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(ZADD, IntegerOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(ZCARD, IntegerOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(ZCOUNT, IntegerOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(ZINTERSTORE, IntegerOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(ZRANK, IntegerOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(ZREM, IntegerOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(ZREMRANGEBYRANK, IntegerOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(ZREMRANGEBYSCORE, IntegerOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(ZREVRANK, IntegerOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(ZUNIONSTORE, IntegerOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(PFCOUNT, IntegerOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(PFMERGE, IntegerOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(PFADD, IntegerOutput::new);
 
-			COMMAND_OUTPUT_TYPE_MAPPING.put(HEXPIRE, IntegerListOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(HEXPIREAT, IntegerListOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(HPEXPIRE, IntegerListOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(HPEXPIREAT, IntegerListOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(HPERSIST, IntegerListOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(HTTL, IntegerListOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(HPTTL, IntegerListOutput.class);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(HEXPIRE, IntegerListOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(HEXPIREAT, IntegerListOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(HPEXPIRE, IntegerListOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(HPEXPIREAT, IntegerListOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(HPERSIST, IntegerListOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(HTTL, IntegerListOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(HPTTL, IntegerListOutput::new);
 
 			// DOUBLE
-			COMMAND_OUTPUT_TYPE_MAPPING.put(HINCRBYFLOAT, DoubleOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(INCRBYFLOAT, DoubleOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(ZINCRBY, DoubleOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(ZSCORE, DoubleOutput.class);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(HINCRBYFLOAT, DoubleOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(INCRBYFLOAT, DoubleOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(ZINCRBY, DoubleOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(ZSCORE, DoubleOutput::new);
 
 			// DOUBLE LIST
-			COMMAND_OUTPUT_TYPE_MAPPING.put(ZMSCORE, DoubleListOutput.class);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(ZMSCORE, DoubleListOutput::new);
 
 			// MAP
-			COMMAND_OUTPUT_TYPE_MAPPING.put(HGETALL, MapOutput.class);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(HGETALL, MapOutput::new);
 
 			// KEY LIST
-			COMMAND_OUTPUT_TYPE_MAPPING.put(HKEYS, KeyListOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(KEYS, KeyListOutput.class);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(HKEYS, KeyListOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(KEYS, KeyListOutput::new);
 
 			// KEY VALUE
-			COMMAND_OUTPUT_TYPE_MAPPING.put(BRPOP, KeyValueOutput.class);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(BRPOP, KeyValueOutput::new);
 
 			// SINGLE VALUE
-			COMMAND_OUTPUT_TYPE_MAPPING.put(BRPOPLPUSH, ValueOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(ECHO, ValueOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(GET, ValueOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(GETRANGE, ValueOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(GETSET, ValueOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(HGET, ValueOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(LINDEX, ValueOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(LPOP, ValueOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(RANDOMKEY, ValueOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(RENAME, ValueOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(RPOP, ValueOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(RPOPLPUSH, ValueOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(SPOP, ValueOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(SRANDMEMBER, ValueOutput.class);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(BRPOPLPUSH, ValueOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(ECHO, ValueOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(GET, ValueOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(GETRANGE, ValueOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(GETSET, ValueOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(HGET, ValueOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(LINDEX, ValueOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(LPOP, ValueOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(RANDOMKEY, ValueOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(RENAME, ValueOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(RPOP, ValueOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(RPOPLPUSH, ValueOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(SPOP, ValueOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(SRANDMEMBER, ValueOutput::new);
 
 			// STATUS VALUE
-			COMMAND_OUTPUT_TYPE_MAPPING.put(BGREWRITEAOF, StatusOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(BGSAVE, StatusOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(CLIENT, StatusOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(DEBUG, StatusOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(DISCARD, StatusOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(FLUSHALL, StatusOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(FLUSHDB, StatusOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(HMSET, StatusOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(INFO, StatusOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(LSET, StatusOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(LTRIM, StatusOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(MIGRATE, StatusOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(MSET, StatusOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(QUIT, StatusOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(RESTORE, StatusOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(SAVE, StatusOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(SELECT, StatusOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(SET, StatusOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(SETEX, StatusOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(SHUTDOWN, StatusOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(SLAVEOF, StatusOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(SYNC, StatusOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(TYPE, StatusOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(WATCH, StatusOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(UNWATCH, StatusOutput.class);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(BGREWRITEAOF, StatusOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(BGSAVE, StatusOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(CLIENT, StatusOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(DEBUG, StatusOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(DISCARD, StatusOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(FLUSHALL, StatusOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(FLUSHDB, StatusOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(HMSET, StatusOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(INFO, StatusOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(LSET, StatusOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(LTRIM, StatusOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(MIGRATE, StatusOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(MSET, StatusOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(QUIT, StatusOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(RESTORE, StatusOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(SAVE, StatusOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(SELECT, StatusOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(SET, StatusOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(SETEX, StatusOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(SHUTDOWN, StatusOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(SLAVEOF, StatusOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(SYNC, StatusOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(TYPE, StatusOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(WATCH, StatusOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(UNWATCH, StatusOutput::new);
 
 			// VALUE LIST
-			COMMAND_OUTPUT_TYPE_MAPPING.put(HMGET, ValueListOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(MGET, ValueListOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(HVALS, ValueListOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(LRANGE, ValueListOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(SORT, ValueListOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(ZRANGE, ValueListOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(ZRANGEBYSCORE, ValueListOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(ZREVRANGE, ValueListOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(ZREVRANGEBYSCORE, ValueListOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(HGETDEL, ValueListOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(HGETEX, ValueListOutput.class);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(HMGET, ValueListOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(MGET, ValueListOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(HVALS, ValueListOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(LRANGE, ValueListOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(SORT, ValueListOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(ZRANGE, ValueListOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(ZRANGEBYSCORE, ValueListOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(ZREVRANGE, ValueListOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(ZREVRANGEBYSCORE, ValueListOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(HGETDEL, ValueListOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(HGETEX, ValueListOutput::new);
 
 			// BOOLEAN
-			COMMAND_OUTPUT_TYPE_MAPPING.put(EXISTS, BooleanOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(EXPIRE, BooleanOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(EXPIREAT, BooleanOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(HEXISTS, BooleanOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(HSET, BooleanOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(HSETEX, BooleanOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(HSETNX, BooleanOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(MOVE, BooleanOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(COPY, BooleanOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(MSETNX, BooleanOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(PERSIST, BooleanOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(PEXPIRE, BooleanOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(PEXPIREAT, BooleanOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(RENAMENX, BooleanOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(SETNX, BooleanOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(SISMEMBER, BooleanOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(SMOVE, BooleanOutput.class);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(EXISTS, BooleanOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(EXPIRE, BooleanOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(EXPIREAT, BooleanOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(HEXISTS, BooleanOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(HSET, BooleanOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(HSETEX, BooleanOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(HSETNX, BooleanOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(MOVE, BooleanOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(COPY, BooleanOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(MSETNX, BooleanOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(PERSIST, BooleanOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(PEXPIRE, BooleanOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(PEXPIREAT, BooleanOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(RENAMENX, BooleanOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(SETNX, BooleanOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(SISMEMBER, BooleanOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(SMOVE, BooleanOutput::new);
 
 			// MULTI
-			COMMAND_OUTPUT_TYPE_MAPPING.put(EXEC, MultiOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(MULTI, MultiOutput.class);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(EXEC, MultiOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(MULTI, MultiOutput::new);
 
 			// DATE
-			COMMAND_OUTPUT_TYPE_MAPPING.put(LASTSAVE, DateOutput.class);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(LASTSAVE, DateOutput::new);
 
 			// VALUE SET
-			COMMAND_OUTPUT_TYPE_MAPPING.put(SDIFF, ValueSetOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(SINTER, ValueSetOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(SMEMBERS, ValueSetOutput.class);
-			COMMAND_OUTPUT_TYPE_MAPPING.put(SUNION, ValueSetOutput.class);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(SDIFF, ValueSetOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(SINTER, ValueSetOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(SMEMBERS, ValueSetOutput::new);
+			COMMAND_OUTPUT_TYPE_MAPPING.put(SUNION, ValueSetOutput::new);
 		}
 
 		/**
@@ -1298,33 +1292,13 @@ public class LettuceConnection extends AbstractRedisConnection {
 		@SuppressWarnings("rawtypes")
 		public CommandOutput getTypeHint(@Nullable ProtocolKeyword type, CommandOutput defaultType) {
 
-			if (type == null || !COMMAND_OUTPUT_TYPE_MAPPING.containsKey(type)) {
+			if (type == null) {
 				return defaultType;
 			}
 
-			CommandOutput<?, ?, ?> outputType = instantiateCommandOutput(COMMAND_OUTPUT_TYPE_MAPPING.get(type));
+			Function<RedisCodec<byte[], byte[]>, CommandOutput<?, ?, ?>> factory = COMMAND_OUTPUT_TYPE_MAPPING.get(type);
 
-			return outputType != null ? outputType : defaultType;
-		}
-
-		@SuppressWarnings({ "rawtypes", "unchecked" })
-		private CommandOutput<?, ?, ?> instantiateCommandOutput(Class<? extends CommandOutput> type) {
-
-			Assert.notNull(type, "Cannot create instance for 'null' type.");
-
-			Constructor<CommandOutput> constructor = CONSTRUCTORS.get(type);
-
-			if (constructor == null) {
-				constructor = (Constructor<CommandOutput>) ClassUtils.getConstructorIfAvailable(type, RedisCodec.class);
-				CONSTRUCTORS.put(type, constructor);
-			}
-
-			if (constructor == null) {
-				throw new IllegalArgumentException(
-						"Cannot instantiate command output for type '%s'. No constructor accepting RedisCodec.".formatted(type));
-			}
-
-			return BeanUtils.instantiateClass(constructor, CODEC);
+			return factory != null ? factory.apply(CODEC) : defaultType;
 		}
 	}
 
