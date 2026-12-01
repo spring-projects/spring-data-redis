@@ -33,6 +33,7 @@ import org.springframework.data.redis.connection.RedisSentinelConfiguration;
 import org.springframework.data.redis.connection.ReturnType;
 import org.springframework.data.redis.connection.StringRedisConnection;
 import org.springframework.data.redis.test.condition.EnabledOnRedisSentinelAvailable;
+import org.springframework.data.redis.test.condition.EnabledOnRedisVersion;
 import org.springframework.data.redis.test.condition.LongRunningTest;
 import org.springframework.data.redis.test.extension.LettuceTestClientResources;
 import org.springframework.test.context.ContextConfiguration;
@@ -191,6 +192,27 @@ public class LettuceConnectionIntegrationTests extends AbstractConnectionIntegra
 		connection.zAdd("spring", 1, "supercalifragilisticexpialidocious");
 
 		assertThat(connection.execute("ZCARD", "spring")).isInstanceOf(Long.class).isEqualTo(3L);
+	}
+
+	@Test // GH-3515
+	@EnabledOnRedisVersion("8.2")
+	void testExecuteXDelExShouldReturnIntegerList() {
+
+		connection.execute("XADD", "stream", "1-0", "field", "value");
+
+		assertThat(connection.execute("XDELEX", "stream", "IDS", "2", "1-0", "2-0")).isEqualTo(List.of(1L, -1L));
+	}
+
+	@Test // GH-3515
+	@EnabledOnRedisVersion("8.2")
+	void testExecuteXAckDelShouldReturnIntegerList() {
+
+		connection.execute("XADD", "stream", "1-0", "field", "value");
+		connection.execute("XGROUP", "CREATE", "stream", "group", "0");
+		connection.execute("XREADGROUP", "GROUP", "group", "consumer", "STREAMS", "stream", ">");
+
+		assertThat(connection.execute("XACKDEL", "stream", "group", "IDS", "2", "1-0", "2-0"))
+				.isEqualTo(List.of(1L, -1L));
 	}
 
 	@SuppressWarnings("unchecked")
