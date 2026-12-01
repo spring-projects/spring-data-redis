@@ -127,6 +127,7 @@ import org.springframework.util.ObjectUtils;
  * @author Jeonggyu Choi
  * @author Viktoriya Kutsarova
  * @author Yordan Tsintsov
+ * @author WooSeung Kim
  */
 public abstract class AbstractConnectionIntegrationTests {
 
@@ -1991,6 +1992,17 @@ public abstract class AbstractConnectionIntegrationTests {
 		actual.add(connection.zAdd("myset".getBytes(), tuples));
 		actual.add(connection.zRange("myset", 0, -1));
 		verifyResults(Arrays.asList(new Object[] { 2L, 1L, new LinkedHashSet<>(Arrays.asList("James", "Bob", "Joe")) }));
+	}
+
+	@Test // GH-3538
+	void zAddTuplesShouldReturnAddedCount() {
+
+		Set<Tuple> tuples = Set.of(new DefaultTuple("Bob".getBytes(), 2.0), new DefaultTuple("James".getBytes(), 1.0));
+
+		actual.add(byteConnection.zSetCommands().zAdd("myset".getBytes(), tuples));
+		actual.add(byteConnection.zSetCommands().zAdd("myset".getBytes(), tuples));
+
+		verifyResults(Arrays.asList(2L, 0L));
 	}
 
 	@Test // GH-1794
