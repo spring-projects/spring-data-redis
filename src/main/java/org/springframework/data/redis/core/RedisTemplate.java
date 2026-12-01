@@ -38,7 +38,6 @@ import org.springframework.dao.InvalidDataAccessApiUsageException;
 import org.springframework.data.redis.RedisSystemException;
 import org.springframework.data.redis.connection.CompareCondition;
 import org.springframework.data.redis.connection.DataType;
-import org.springframework.data.redis.connection.convert.Converters;
 import org.springframework.data.redis.connection.ExpirationOptions;
 import org.springframework.data.redis.connection.RedisConnection;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
@@ -46,6 +45,7 @@ import org.springframework.data.redis.connection.RedisKeyCommands;
 import org.springframework.data.redis.connection.RedisServerCommands;
 import org.springframework.data.redis.connection.RedisTxCommands;
 import org.springframework.data.redis.connection.SortParameters;
+import org.springframework.data.redis.connection.convert.Converters;
 import org.springframework.data.redis.connection.zset.Tuple;
 import org.springframework.data.redis.core.ZSetOperations.TypedTuple;
 import org.springframework.data.redis.core.query.QueryUtils;
@@ -227,9 +227,9 @@ public class RedisTemplate<K, V> extends RedisAccessor implements RedisOperation
 	 *          existing Redis transactions.
 	 * @since 1.3
 	 * @see TransactionSynchronizationManager#isActualTransactionActive()
-	 * @deprecated since 4.3, for removal. Use {@link #setTransactionSupport(TransactionSupport)} instead.
-	 *             {@literal true} maps to {@link TransactionSupport#SYNCHRONIZED}, {@literal false} to
-	 *             {@link TransactionSupport#SUPPORTS}.
+	 * @deprecated since 4.3, for removal. Use {@link #setTransactionSupport(TransactionSupport)} instead to control
+	 *             resource synchronization and Redis Transaction initialization. {@literal true} maps to
+	 *             {@link TransactionSupport#SYNCHRONIZED}, {@literal false} to {@link TransactionSupport#SUPPORTS}.
 	 */
 	@Deprecated(since = "4.3", forRemoval = true)
 	public void setEnableTransactionSupport(boolean enableTransactionSupport) {
@@ -564,9 +564,8 @@ public class RedisTemplate<K, V> extends RedisAccessor implements RedisOperation
 
 		RedisConnectionFactory factory = getRequiredConnectionFactory();
 
-		TransactionSupport support = transactionSupport == TransactionSupport.DISABLED
-				? TransactionSupport.DISABLED
-				: TransactionSupport.SUPPORTS;
+		TransactionSupport support = transactionSupport.isEnabled() ? TransactionSupport.SUPPORTS
+				: TransactionSupport.DISABLED;
 
 		RedisConnection connection = preProcessConnection(
 				RedisConnectionUtils.doGetConnection(factory, true, false, support), false);

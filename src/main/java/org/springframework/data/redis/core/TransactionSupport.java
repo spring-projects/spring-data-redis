@@ -15,6 +15,8 @@
  */
 package org.springframework.data.redis.core;
 
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+
 /**
  * Defines how {@link RedisTemplate} and {@link RedisConnectionUtils} participate in Spring-managed transactions.
  *
@@ -26,25 +28,71 @@ package org.springframework.data.redis.core;
 public enum TransactionSupport {
 
 	/**
-	 * Join an ongoing Redis transaction or start one ({@literal MULTI}) when a Spring-managed transaction is active.
-	 * Write commands are queued and executed with {@literal EXEC} on commit or discarded with {@literal DISCARD} on
-	 * rollback. Read-only commands, e.g. {@literal GET}, are executed immediately on a separate connection. Read-only
-	 * transactions issue no {@literal MULTI}. Never creates a Spring-managed transaction.
+	 * Synchronize the Redis connection by joining an ongoing Redis transaction with the current Spring-managed
+	 * transaction. For a read-write transaction, participate in an existing Redis transaction or start one with
+	 * {@code MULTI}. Redis queues write commands. Read-only commands execute on a separate connection. Transaction
+	 * synchronization issues {@code EXEC} after commit or {@code DISCARD} after rollback or if the transaction outcome is
+	 * unknown.
 	 */
-	SYNCHRONIZED,
+	SYNCHRONIZED {
+
+		@Override
+		boolean isEnabled() {
+			return true;
+		}
+
+		@Override
+		boolean bindSynchronization() {
+			return TransactionSynchronizationManager.isActualTransactionActive();
+		}
+
+	},
 
 	/**
-	 * Join an ongoing Redis transaction, for example one started by {@link #SYNCHRONIZED}, but never start one. Unlike
-	 * {@link org.springframework.transaction.annotation.Propagation#SUPPORTS}, an active Spring-managed transaction
-	 * without an ongoing Redis transaction executes commands non-transactionally.
+	 * Participate in an existing Redis transaction, for example one started with {@link #SYNCHRONIZED}. Execute commands
+	 * non-transactionally if none exists.
 	 */
-	SUPPORTS,
+	SUPPORTS {
+
+		@Override
+		boolean isEnabled() {
+			return true;
+		}
+
+		@Override
+		boolean bindSynchronization() {
+			return false;
+		}
+
+	},
 
 	/**
-	 * Never join the Redis transaction of a Spring-managed transaction, so commands are executed immediately and are
-	 * not rolled back. Unlike {@link org.springframework.transaction.annotation.Propagation#NEVER}, an ongoing
-	 * transaction does not cause an exception.
+	 * Never join the Redis transaction and execute commands independently of the Spring-managed transaction. A
+	 * {@link SessionCallback} can still use {@code MULTI} and {@code EXEC} explicitly.
 	 */
-	DISABLED
+	DISABLED {
+
+		@Override
+		boolean isEnabled() {
+			return false;
+		}
+
+		@Override
+		boolean bindSynchronization() {
+			return false;
+		}
+
+	};
+
+	/**
+	 * Return {@literal true} if transaction support is enabled.
+	 */
+	abstract boolean isEnabled();
+
+	/**
+	 * Return {@literal true} whether to bind resources to
+	 * {@link org.springframework.transaction.support.TransactionSynchronization}.
+	 */
+	abstract boolean bindSynchronization();
 
 }
