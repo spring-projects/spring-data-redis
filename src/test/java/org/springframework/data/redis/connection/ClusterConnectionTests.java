@@ -474,6 +474,21 @@ public interface ClusterConnectionTests {
 	// DATAREDIS-315
 	void renameSameKeysOnSameSlot();
 
+	// GH-3476
+	void renameAcrossSlotsShouldPreserveTimeToLive();
+
+	// GH-3476
+	void renameNXAcrossSlotsShouldPreserveTimeToLive();
+
+	// GH-3476
+	void renameNXAcrossSlotsShouldKeepPersistentKey();
+
+	// GH-3476
+	void renameAcrossSlotsShouldReplaceTargetTimeToLive();
+
+	// GH-3476
+	void renameAcrossSlotsShouldReplaceTargetTimeToLiveWithPersistentSource();
+
 	// DATAREDIS-315
 	void sAddShouldAddValueToSetCorrectly();
 

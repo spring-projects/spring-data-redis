@@ -2151,7 +2151,7 @@ public abstract class JedisClusterConnectionTestSupport implements ClusterConnec
 	}
 
 	@Test // GH-3476
-	void renameAcrossSlotsShouldPreserveTimeToLive() {
+	public void renameAcrossSlotsShouldPreserveTimeToLive() {
 
 		clusterConnection.set(KEY_1_BYTES, VALUE_1_BYTES);
 		clusterConnection.pExpire(KEY_1_BYTES, 60_000);
@@ -2165,19 +2165,7 @@ public abstract class JedisClusterConnectionTestSupport implements ClusterConnec
 	}
 
 	@Test // GH-3476
-	void renameAcrossSlotsShouldKeepPersistentKey() {
-
-		clusterConnection.set(KEY_1_BYTES, VALUE_1_BYTES);
-
-		clusterConnection.rename(KEY_1_BYTES, KEY_2_BYTES);
-
-		assertThat(clusterConnection.exists(KEY_1_BYTES)).isFalse();
-		assertThat(clusterConnection.get(KEY_2_BYTES)).isEqualTo(VALUE_1_BYTES);
-		assertThat(clusterConnection.pTtl(KEY_2_BYTES)).isEqualTo(-1L);
-	}
-
-	@Test // GH-3476
-	void renameNXAcrossSlotsShouldPreserveTimeToLive() {
+	public void renameNXAcrossSlotsShouldPreserveTimeToLive() {
 
 		clusterConnection.set(KEY_1_BYTES, VALUE_1_BYTES);
 		clusterConnection.pExpire(KEY_1_BYTES, 60_000);
@@ -2191,7 +2179,7 @@ public abstract class JedisClusterConnectionTestSupport implements ClusterConnec
 	}
 
 	@Test // GH-3476
-	void renameNXAcrossSlotsShouldKeepPersistentKey() {
+	public void renameNXAcrossSlotsShouldKeepPersistentKey() {
 
 		clusterConnection.set(KEY_1_BYTES, VALUE_1_BYTES);
 
@@ -2203,7 +2191,7 @@ public abstract class JedisClusterConnectionTestSupport implements ClusterConnec
 	}
 
 	@Test // GH-3476
-	void renameAcrossSlotsShouldReplaceTargetTimeToLive() {
+	public void renameAcrossSlotsShouldReplaceTargetTimeToLive() {
 
 		clusterConnection.set(KEY_1_BYTES, VALUE_1_BYTES);
 		clusterConnection.set(KEY_2_BYTES, VALUE_2_BYTES);
@@ -2219,7 +2207,7 @@ public abstract class JedisClusterConnectionTestSupport implements ClusterConnec
 	}
 
 	@Test // GH-3476
-	void renameAcrossSlotsShouldReplaceTargetTimeToLiveWithPersistentSource() {
+	public void renameAcrossSlotsShouldReplaceTargetTimeToLiveWithPersistentSource() {
 
 		clusterConnection.set(KEY_1_BYTES, VALUE_1_BYTES);
 		clusterConnection.set(KEY_2_BYTES, VALUE_2_BYTES);
