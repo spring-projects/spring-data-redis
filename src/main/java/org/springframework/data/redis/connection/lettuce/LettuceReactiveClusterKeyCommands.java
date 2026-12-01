@@ -33,6 +33,7 @@ import org.springframework.data.redis.connection.ReactiveClusterKeyCommands;
 import org.springframework.data.redis.connection.ReactiveRedisConnection.BooleanResponse;
 import org.springframework.data.redis.connection.RedisClusterNode;
 import org.springframework.data.redis.connection.convert.Converters;
+import org.springframework.data.redis.core.types.Expirations.TimeToLive;
 import org.springframework.util.Assert;
 
 /**
@@ -89,19 +90,9 @@ class LettuceReactiveClusterKeyCommands extends LettuceReactiveKeyCommands imple
 			Mono<Boolean> result = cmd.dump(command.getKey())
 					.switchIfEmpty(Mono.error(new RedisSystemException("Cannot rename key that does not exist",
 							new RedisException("ERR no such key."))))
-					.flatMap(value -> cmd.pttl(command.getKey()).flatMap(ttl -> {
-
-						if (ttl == -2) {
-							return Mono.just(Boolean.FALSE);
-						}
-
-						// RESTORE uses zero for persistent keys; a PTTL of zero is about to expire.
-						long ttlToRestore = ttl == -1 ? 0 : Math.max(1, ttl);
-						RestoreArgs restoreArgs = RestoreArgs.Builder.ttl(ttlToRestore).replace(true);
-
-						return cmd.restore(command.getNewKey(), value, restoreArgs).flatMap(res -> cmd.del(command.getKey()))
-								.map(Converters::toBoolean);
-					}));
+					.flatMap(value -> restoreTtl(cmd, command.getKey())
+							.flatMap(ttl -> cmd.restore(command.getNewKey(), value, RestoreArgs.Builder.ttl(ttl).replace(true)))
+							.flatMap(res -> cmd.del(command.getKey())).map(Converters::toBoolean).defaultIfEmpty(Boolean.FALSE));
 
 			return result.map(val -> new BooleanResponse<>(command, val));
 		}));
@@ -128,22 +119,37 @@ class LettuceReactiveClusterKeyCommands extends LettuceReactiveKeyCommands imple
 				return cmd.dump(command.getKey())
 						.switchIfEmpty(Mono.error(new RedisSystemException("Cannot rename key that does not exist",
 								new RedisException("ERR no such key."))))
-						.flatMap(value -> cmd.pttl(command.getKey()).flatMap(ttl -> {
-
-							if (ttl == -2) {
-								return Mono.just(Boolean.FALSE);
-							}
-
-							// RESTORE uses zero for persistent keys; a PTTL of zero is about to expire.
-							long ttlToRestore = ttl == -1 ? 0 : Math.max(1, ttl);
-
-							return cmd.restore(command.getNewKey(), ttlToRestore, value).flatMap(res -> cmd.del(command.getKey()))
-									.map(Converters::toBoolean);
-						}));
+						.flatMap(value -> restoreTtl(cmd, command.getKey())
+								.flatMap(ttl -> cmd.restore(command.getNewKey(), value, RestoreArgs.Builder.ttl(ttl)))
+								.flatMap(res -> cmd.del(command.getKey())).map(Converters::toBoolean).defaultIfEmpty(Boolean.FALSE));
 			});
 
 			return result.map(val -> new BooleanResponse<>(command, val));
 		}));
+	}
+
+	/**
+	 * Map the {@code PTTL} of {@code key} to the TTL argument of {@code RESTORE}, which uses {@code 0} for "no expiry".
+	 * <ul>
+	 * <li>{@code -2} (missing, e.g. expired after {@code DUMP}): empty</li>
+	 * <li>{@code -1} (persistent): {@code 0}</li>
+	 * <li>{@code 0} (expires within 1 ms): {@code 1}, to keep the key expiring</li>
+	 * </ul>
+	 */
+	private static Mono<Long> restoreTtl(RedisKeyReactiveCommands<ByteBuffer, ByteBuffer> cmd, ByteBuffer key) {
+
+		return cmd.pttl(key).flatMap(ttl -> {
+
+			if (ttl == TimeToLive.MISSING.raw()) {
+				return Mono.empty();
+			}
+
+			if (ttl == TimeToLive.PERSISTENT.raw()) {
+				return Mono.just(0L);
+			}
+
+			return Mono.just(Math.max(1, ttl));
+		});
 	}
 
 	@Override
