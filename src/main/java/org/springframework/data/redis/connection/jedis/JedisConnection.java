@@ -1149,12 +1149,10 @@ public class JedisConnection extends AbstractRedisConnection {
 			}
 
 			// Clean up any open transaction to return connection to the pool
-			AbstractTransaction tx = getTransaction();
-
-			if (tx != null) {
-				try (tx) {
+			if (getTransaction() != null) {
+				try (AbstractTransaction currentTransaction = getRequiredTransaction()) {
 					// Try to discard first to cleanly end the transaction
-					tx.discard();
+					currentTransaction.discard();
 				} catch (Exception ignored) {
 					// Transaction might not be in a state that allows discard
 				}
