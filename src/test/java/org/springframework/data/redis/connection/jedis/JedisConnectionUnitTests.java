@@ -47,6 +47,7 @@ import org.springframework.data.redis.connection.MessageListener;
 import org.springframework.data.redis.connection.RedisNode;
 import org.springframework.data.redis.connection.RedisServerCommands.MigrateOption;
 import org.springframework.data.redis.connection.RedisServerCommands.ShutdownOption;
+import org.springframework.test.util.ReflectionTestUtils;
 
 /**
  * Unit tests for {@link JedisConnection}.
@@ -61,6 +62,7 @@ import org.springframework.data.redis.connection.RedisServerCommands.ShutdownOpt
  * @author Moritz Halbritter
  * @author Dongliang Xie
  * @author WooSeung Kim
+ * @author Chaedong Im
  */
 class JedisConnectionUnitTests {
 
@@ -84,6 +86,33 @@ class JedisConnectionUnitTests {
 
 		assertThatExceptionOfType(InvalidDataAccessApiUsageException.class)
 				.isThrownBy(() -> connection.pSubscribe(listener, "channel-*".getBytes()));
+	}
+
+	@Test // GH-3519
+	void closeShouldNotRequireTransactionWhenNoneIsActive() {
+
+		JedisConnection connection = new JedisConnection(mock(UnifiedJedis.class));
+		JedisConnection.JedisDelegateSupport delegate = spy(
+				(JedisConnection.JedisDelegateSupport) ReflectionTestUtils.getField(connection, "delegate"));
+		ReflectionTestUtils.setField(connection, "delegate", delegate);
+
+		connection.close();
+
+		verify(delegate, never()).getRequiredTransaction();
+		assertThat(connection.isClosed()).isTrue();
+	}
+
+	@Test // GH-3519
+	void closeShouldDiscardAndCloseWatchOnlyTransaction() {
+
+		JedisConnection connection = watchOnlyConnection();
+		AbstractTransaction transaction = connection.getRequiredTransaction();
+
+		connection.close();
+
+		verify(transaction).discard();
+		verify(transaction).close();
+		assertThat(connection.isClosed()).isTrue();
 	}
 
 	private static JedisConnection watchOnlyConnection() {
