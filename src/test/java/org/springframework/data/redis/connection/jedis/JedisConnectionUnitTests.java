@@ -103,7 +103,7 @@ class JedisConnectionUnitTests {
 	}
 
 	@Test // GH-3519
-	void closeShouldDiscardAndCloseActiveTransaction() {
+	void closeShouldDiscardAndCloseWatchOnlyTransaction() {
 
 		JedisConnection connection = watchOnlyConnection();
 		AbstractTransaction transaction = connection.getRequiredTransaction();
