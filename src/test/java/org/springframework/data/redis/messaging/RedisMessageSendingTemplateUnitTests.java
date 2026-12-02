@@ -15,22 +15,21 @@
  */
 package org.springframework.data.redis.messaging;
 
+import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 import java.io.Serializable;
-import java.util.Arrays;
 import java.util.Map;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.mockito.ArgumentMatcher;
 
-import org.springframework.data.redis.connection.RedisConnection;
 import org.springframework.data.redis.core.RedisCallback;
 import org.springframework.data.redis.core.RedisOperations;
 import org.springframework.data.redis.listener.ChannelTopic;
 import org.springframework.data.redis.serializer.JdkSerializerMessageConverter;
 import org.springframework.data.redis.serializer.RedisMessageConverters;
+import org.springframework.data.redis.test.connection.MockRedisConnection;
 import org.springframework.messaging.MessageHeaders;
 
 /**
@@ -41,14 +40,16 @@ import org.springframework.messaging.MessageHeaders;
 class RedisMessageSendingTemplateUnitTests {
 
 	RedisOperations<String, String> operationsMock = mock(RedisOperations.class);
-	RedisConnection connectionMock = mock(RedisConnection.class);
+	MockRedisConnection connection = MockRedisConnection.create();
 	RedisMessageSendingTemplate template;
 
 	@BeforeEach
 	void setUp() {
+
+		connection.whenCommand("PUBLISH").thenReturn(1L);
 		when(operationsMock.execute(any(RedisCallback.class))).then(invocation -> {
 			RedisCallback<?> callback = invocation.getArgument(0);
-			return callback.doInRedis(connectionMock);
+			return callback.doInRedis(connection);
 		});
 
 		template = new RedisMessageSendingTemplate(operationsMock);
@@ -61,29 +62,30 @@ class RedisMessageSendingTemplateUnitTests {
 	void shouldSendStringWithTopicResolution() {
 
 		template.convertAndSend("channel", "message");
-		verify(connectionMock).publish(argThat(isBytes("channel")), argThat(isBytes("message")));
+		assertThat(connection).matches("PUBLISH channel message");
 	}
 
 	@Test // GH-3339
 	void shouldSendStringToDefaultChannel() {
 
 		template.convertAndSend("message");
-		verify(connectionMock).publish(argThat(isBytes("default-channel")), argThat(isBytes("message")));
+		assertThat(connection).matches("PUBLISH default-channel message");
 	}
 
 	@Test // GH-3339
 	void shouldSendStringMessage() {
 
 		template.convertAndSend(ChannelTopic.of("channel"), "message");
-		verify(connectionMock).publish(argThat(isBytes("channel")), argThat(isBytes("message")));
+		assertThat(connection).matches("PUBLISH channel message");
 	}
 
 	@Test // GH-3339
 	void shouldSendJsonMessage() {
 
 		template.convertAndSend(ChannelTopic.of("channel"), new Person("White", "Walter"));
-		verify(connectionMock).publish(argThat(isBytes("channel")),
-				argThat(isBytes("{\"lastName\":\"White\",\"firstName\":\"Walter\"}")));
+		assertThat(connection).matches("""
+				PUBLISH channel \\{"lastName":"White","firstName":"Walter"\\}
+				""");
 	}
 
 	@Test // GH-3339
@@ -91,7 +93,9 @@ class RedisMessageSendingTemplateUnitTests {
 
 		template.convertAndSend(ChannelTopic.of("channel"), "message",
 				Map.of(MessageHeaders.CONTENT_TYPE, "application/json"));
-		verify(connectionMock).publish(argThat(isBytes("channel")), argThat(isBytes("\"message\"")));
+		assertThat(connection).matches("""
+				PUBLISH channel "message"
+				""");
 	}
 
 	@Test // GH-3339
@@ -99,27 +103,13 @@ class RedisMessageSendingTemplateUnitTests {
 
 		template.convertAndSend(ChannelTopic.of("channel"), new SerializablePerson("foo", "bar"),
 				Map.of(MessageHeaders.CONTENT_TYPE, JdkSerializerMessageConverter.APPLICATION_JAVA_SERIALIZED_OBJECT_VALUE));
-		verify(connectionMock).publish(argThat(isBytes("channel")), any(byte[].class));
+		assertThat(connection).matches("PUBLISH channel *");
 	}
 
 	record Person(String lastName, String firstName) {
 	}
 
 	record SerializablePerson(String lastName, String firstName) implements Serializable {
-	}
-
-	static ArgumentMatcher<byte[]> isBytes(String value) {
-		return new ArgumentMatcher<>() {
-			@Override
-			public boolean matches(byte[] argument) {
-				return Arrays.equals(argument, value.getBytes());
-			}
-
-			@Override
-			public String toString() {
-				return "\"%s\".getBytes()".formatted(value);
-			}
-		};
 	}
 
 }

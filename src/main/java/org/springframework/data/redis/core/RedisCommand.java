@@ -224,6 +224,7 @@ public enum RedisCommand {
 	PSETEX("w", 3), //
 	PSUBSCRIBE("r", 1), //
 	PTTL("r", 1, 1), //
+	PUBLISH("rw", 2, 2), //
 	// -- Q
 	QUIT("rw", 0, 0), //
 
