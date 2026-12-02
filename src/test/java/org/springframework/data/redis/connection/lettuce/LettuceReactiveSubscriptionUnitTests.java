@@ -20,7 +20,9 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 import static org.springframework.data.redis.util.ByteUtils.*;
 
+import io.lettuce.core.RedisCommandTimeoutException;
 import io.lettuce.core.RedisConnectionException;
+import io.lettuce.core.pubsub.RedisPubSubListener;
 import io.lettuce.core.pubsub.StatefulRedisPubSubConnection;
 import io.lettuce.core.pubsub.api.reactive.RedisPubSubReactiveCommands;
 import reactor.core.Disposable;
@@ -31,6 +33,7 @@ import reactor.test.StepVerifier;
 
 import java.nio.ByteBuffer;
 import java.util.concurrent.CancellationException;
+import java.util.function.Function;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -47,6 +50,7 @@ import org.springframework.data.redis.connection.SubscriptionListener;
  *
  * @author Mark Paluch
  * @author Christoph Strobl
+ * @author Daeryeon Choi
  */
 @ExtendWith(MockitoExtension.class)
 class LettuceReactiveSubscriptionUnitTests {
@@ -226,6 +230,70 @@ class LettuceReactiveSubscriptionUnitTests {
 
 		subscribe.dispose();
 		assertThat(sink.currentSubscriberCount()).isEqualTo(0);
+	}
+
+	@Test // GH-3517
+	void shouldRetryCancelAndUnsubscribeAfterFirstAttemptFails() {
+
+		LettuceReactiveRedisConnection reactiveConnection = mock(LettuceReactiveRedisConnection.class);
+		when(reactiveConnection.getPubSubConnection()).thenReturn(Mono.just(connectionMock));
+		when(reactiveConnection.translateException()).thenReturn(Function.identity());
+		when(commandsMock.subscribe(any())).thenReturn(Mono.empty());
+		when(commandsMock.unsubscribe(any())) //
+				.thenReturn(Mono.error(new RedisCommandTimeoutException("timeout"))) //
+				.thenReturn(Mono.empty());
+		when(commandsMock.ping()).thenReturn(Mono.just("PONG"));
+
+		LettuceReactivePubSubCommands pubSubCommands = new LettuceReactivePubSubCommands(reactiveConnection);
+		LettuceReactiveSubscription sut = new LettuceReactiveSubscription(mock(SubscriptionListener.class), connectionMock,
+				pubSubCommands, e -> new RedisSystemException(e.getMessage(), e));
+
+		sut.subscribe(getByteBuffer("foo")).as(StepVerifier::create).verifyComplete();
+
+		sut.cancel().as(StepVerifier::create).expectError(RedisSystemException.class).verify();
+
+		assertThat(sut.getChannels()).containsOnly(getByteBuffer("foo"));
+		assertThat(pubSubCommands.getChannels()).hasSize(1);
+
+		sut.cancel().as(StepVerifier::create).verifyComplete();
+
+		verify(commandsMock, times(2)).unsubscribe(getByteBuffer("foo"));
+		verify(commandsMock, times(1)).ping();
+		verify(connectionMock, times(1)).removeListener(any(RedisPubSubListener.class));
+		assertThat(sut.getChannels()).isEmpty();
+		assertThat(pubSubCommands.getChannels()).isEmpty();
+	}
+
+	@Test // GH-3517
+	void shouldRetryCancelWithOperatorWithoutDoubleDecrementingCompletedChannels() {
+
+		LettuceReactiveRedisConnection reactiveConnection = mock(LettuceReactiveRedisConnection.class);
+		when(reactiveConnection.getPubSubConnection()).thenReturn(Mono.just(connectionMock));
+		when(reactiveConnection.translateException()).thenReturn(Function.identity());
+		when(commandsMock.subscribe(any())).thenReturn(Mono.empty());
+		when(commandsMock.psubscribe(any())).thenReturn(Mono.empty());
+		when(commandsMock.punsubscribe(any())) //
+				.thenReturn(Mono.error(new RedisCommandTimeoutException("timeout"))) //
+				.thenReturn(Mono.empty());
+		when(commandsMock.ping()).thenReturn(Mono.just("PONG"));
+
+		LettuceReactivePubSubCommands pubSubCommands = new LettuceReactivePubSubCommands(reactiveConnection);
+		LettuceReactiveSubscription first = new LettuceReactiveSubscription(mock(SubscriptionListener.class),
+				connectionMock, pubSubCommands, e -> new RedisSystemException(e.getMessage(), e));
+		LettuceReactiveSubscription second = new LettuceReactiveSubscription(mock(SubscriptionListener.class),
+				connectionMock, pubSubCommands, e -> new RedisSystemException(e.getMessage(), e));
+
+		first.subscribe(getByteBuffer("shared")).as(StepVerifier::create).verifyComplete();
+		first.pSubscribe(getByteBuffer("pat*")).as(StepVerifier::create).verifyComplete();
+		second.subscribe(getByteBuffer("shared")).as(StepVerifier::create).verifyComplete();
+
+		first.cancel().retry(1).as(StepVerifier::create).verifyComplete();
+
+		verify(commandsMock, never()).unsubscribe(any());
+		verify(commandsMock, times(2)).punsubscribe(getByteBuffer("pat*"));
+		assertThat(pubSubCommands.getChannels()).hasSize(1);
+		assertThat(pubSubCommands.getPatterns()).isEmpty();
+		assertThat(second.getChannels()).containsOnly(getByteBuffer("shared"));
 	}
 
 	private static io.lettuce.core.pubsub.api.reactive.ChannelMessage<ByteBuffer, ByteBuffer> createChannelMessage(
