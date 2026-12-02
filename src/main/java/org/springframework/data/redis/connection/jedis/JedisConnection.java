@@ -69,6 +69,7 @@ import org.springframework.util.CollectionUtils;
  * @author John Blum
  * @author Tihomir Mateev
  * @author Tiefang Hu
+ * @author Chaedong Im
  * @see redis.clients.jedis.Jedis
  * @see redis.clients.jedis.RedisClient
  */
@@ -1148,13 +1149,15 @@ public class JedisConnection extends AbstractRedisConnection {
 			}
 
 			// Clean up any open transaction to return connection to the pool
-			try (AbstractTransaction currentTransaction = getRequiredTransaction()) {
-				// Try to discard first to cleanly end the transaction
-				currentTransaction.discard();
-			} catch (Exception ignored) {
-				// Transaction might not be in a state that allows discard
+			if (getTransaction() != null) {
+				try (AbstractTransaction currentTransaction = getRequiredTransaction()) {
+					// Try to discard first to cleanly end the transaction
+					currentTransaction.discard();
+				} catch (Exception ignored) {
+					// Transaction might not be in a state that allows discard
+				}
+				setTransaction(null);
 			}
-			setTransaction(null);
 			this.isMultiExecuted = false;
 		}
 
