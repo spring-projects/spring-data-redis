@@ -35,8 +35,11 @@ import org.springframework.data.redis.test.connection.MockRedisConnection;
 import org.springframework.util.ObjectUtils;
 
 /**
+ * Unit tests for {@link SecondaryIndexWriter}.
+ *
  * @author Christoph Strobl
  * @author Rob Winch
+ * @author Mark Paluch
  */
 class SecondaryIndexWriterUnitTests {
 
@@ -90,8 +93,10 @@ class SecondaryIndexWriterUnitTests {
 
 		writer.removeKeyFromExistingIndexes(KEY_BIN, new StubIndxedData());
 
-		assertThat(connection).containsOnlyOnce("SREM persons:address\\.city:tear key-1")
-				.containsOnlyOnce("SREM persons:address\\.city:caemlyn key-1");
+		assertThat(connection).matches("""
+				SREM persons:address\\.city:tear key-1
+				SREM persons:address\\.city:caemlyn key-1
+				""");
 	}
 
 	@Test // DATAREDIS-425
@@ -144,8 +149,9 @@ class SecondaryIndexWriterUnitTests {
 
 		writer.createIndexes(KEY_BIN, List.of(new SimpleIndexedPropertyValue(KEYSPACE, "firstname", "Rand")));
 
-		assertThat(connection).containsOnlyOnce("SADD persons:firstname:Rand key-1")
-				.containsOnlyOnce("SADD persons:key-1:idx persons:firstname:Rand").doesNotContain("SREM");
+		assertThat(connection).matches("""
+				SADD persons:firstname:Rand key-1
+				SADD persons:key-1:idx persons:firstname:Rand""").doesNotContain("SREM");
 	}
 
 	@Test // DATAREDIS-512

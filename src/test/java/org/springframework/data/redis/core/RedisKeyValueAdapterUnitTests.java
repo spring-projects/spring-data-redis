@@ -185,8 +185,8 @@ class RedisKeyValueAdapterUnitTests {
 	@Nested
 	class Put {
 
-		final MockRedisConnection connection = MockRedisConnection.create();
-		final RedisData person = new RedisData(Bucket.newBucketFromStringMap(Map.of("firstname", "rand")));
+		MockRedisConnection connection = MockRedisConnection.create();
+		RedisData person = new RedisData(Bucket.newBucketFromStringMap(Map.of("firstname", "rand")));
 
 		@BeforeEach
 		void setUp() {
