@@ -60,6 +60,7 @@ import org.springframework.data.util.Streamable;
  * @author Christoph Strobl
  * @author Mark Paluch
  * @author John Blum
+ * @author Taha Farooqi
  */
 public abstract class RedisRepositoryIntegrationTestBase {
 
@@ -553,6 +554,53 @@ public abstract class RedisRepositoryIntegrationTestBase {
 		assertThat(result).containsOnly(p2);
 	}
 
+	@Test // GH-3520
+	void nearQueryShouldIntersectWithAndCriteria() {
+
+		City palermo = new City();
+		palermo.location = new Point(13.361389D, 38.115556D);
+
+		City catania = new City();
+		catania.location = new Point(15.087269D, 37.502669D);
+
+		Person p1 = new Person("foo", "bar");
+		p1.hometown = palermo;
+
+		Person p2 = new Person("two", "two");
+		p2.hometown = catania;
+
+		Person p3 = new Person("foo", "baz");
+		p3.hometown = catania;
+
+		repo.saveAll(Arrays.asList(p1, p2, p3));
+
+		List<Person> result = repo.findByHometownLocationNearAndFirstname(new Point(15D, 37D),
+				new Distance(100, Metrics.KILOMETERS), "foo");
+		assertThat(result).containsOnly(p3);
+	}
+
+	@Test // GH-3520
+	void nearQueryWithAndCriteriaShouldApplyLimitAfterIntersection() {
+
+		City palermo = new City();
+		palermo.location = new Point(13.361389D, 38.115556D);
+
+		City catania = new City();
+		catania.location = new Point(15.087269D, 37.502669D);
+
+		Person p1 = new Person("foo", "bar");
+		p1.hometown = palermo;
+
+		Person p2 = new Person("two", "two");
+		p2.hometown = catania;
+
+		repo.saveAll(Arrays.asList(p1, p2));
+
+		Slice<Person> result = repo.findByHometownLocationNearAndFirstname(new Point(15D, 37D),
+				new Distance(200, Metrics.KILOMETERS), "foo", Pageable.ofSize(1));
+		assertThat(result).containsOnly(p1);
+	}
+
 	@Test // DATAREDIS-849
 	void shouldReturnNewObjectInstanceOnImmutableSave() {
 
@@ -636,6 +684,11 @@ public abstract class RedisRepositoryIntegrationTestBase {
 		List<Person> findByHometownLocationNear(Point point, Distance distance);
 
 		Slice<Person> findByHometownLocationNear(Point point, Distance distance, Pageable pageable);
+
+		List<Person> findByHometownLocationNearAndFirstname(Point point, Distance distance, String firstname);
+
+		Slice<Person> findByHometownLocationNearAndFirstname(Point point, Distance distance, String firstname,
+				Pageable pageable);
 
 		Person findEntityById(String id);
 
