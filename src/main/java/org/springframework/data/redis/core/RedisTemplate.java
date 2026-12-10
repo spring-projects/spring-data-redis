@@ -764,6 +764,11 @@ public class RedisTemplate<K, V> extends RedisAccessor implements RedisOperation
 
 		byte[] rawKey = rawKey(key);
 		long rawTimeout = expiration.getExpirationTimeInMilliseconds();
+
+		if (expiration.isUnixTimestamp()) {
+			return doWithKeys(connection -> connection.pExpireAt(rawKey, rawTimeout));
+		}
+
 		return doWithKeys(connection -> connection.pExpire(rawKey, rawTimeout));
 	}
 

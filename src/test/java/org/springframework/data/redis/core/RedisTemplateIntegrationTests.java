@@ -608,6 +608,18 @@ public class RedisTemplateIntegrationTests<K, V> {
 		assertThat(redisTemplate.getExpire(key1, TimeUnit.MILLISECONDS)).isGreaterThan(0L);
 	}
 
+	@Test // GH-3475
+	void testExpireWithUnixTimestampExpiration() {
+
+		K key1 = keyFactory.instance();
+		V value1 = valueFactory.instance();
+		redisTemplate.boundValueOps(key1).set(value1);
+		Instant deadline = Instant.now().plus(5, ChronoUnit.MINUTES);
+		redisTemplate.expire(key1, Expiration.unixTimestamp(deadline.toEpochMilli(), TimeUnit.MILLISECONDS));
+
+		assertThat(redisTemplate.getExpire(key1, TimeUnit.MINUTES)).isGreaterThanOrEqualTo(1L).isLessThan(10L);
+	}
+
 	@Test // GH-3114
 	@EnabledOnCommand("SPUBLISH") // Redis 7.0
 	void testBoundExpireAndGetExpireSeconds() {
