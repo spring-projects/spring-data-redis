@@ -279,7 +279,7 @@ public interface RedisServerCommands {
 	 * @param key must not be {@literal null}.
 	 * @param target must not be {@literal null}.
 	 * @param dbIndex
-	 * @param option can be {@literal null}. Defaulted to {@link MigrateOption#COPY}.
+	 * @param option can be {@literal null}.
 	 * @since 1.7
 	 * @see <a href="https://redis.io/commands/migrate">Redis Documentation: MIGRATE</a>
 	 */
@@ -292,7 +292,7 @@ public interface RedisServerCommands {
 	 * @param key must not be {@literal null}.
 	 * @param target must not be {@literal null}.
 	 * @param dbIndex
-	 * @param option can be {@literal null}. Defaulted to {@link MigrateOption#COPY}.
+	 * @param option can be {@literal null}.
 	 * @param timeout
 	 * @since 1.7
 	 * @see <a href="https://redis.io/commands/migrate">Redis Documentation: MIGRATE</a>
