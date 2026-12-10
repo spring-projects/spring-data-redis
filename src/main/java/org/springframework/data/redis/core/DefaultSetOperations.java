@@ -170,6 +170,7 @@ class DefaultSetOperations<K, V> extends AbstractOperations<K, V> implements Set
 	}
 
 	@Override
+	@SuppressWarnings("NullAway")
 	public Map<Object, Boolean> isMember(K key, Object... objects) {
 
 		byte[] rawKey = rawKey(key);

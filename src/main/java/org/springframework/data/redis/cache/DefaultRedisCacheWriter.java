@@ -43,6 +43,7 @@ import org.springframework.data.redis.connection.SetCondition;
 import org.springframework.data.redis.core.ScanOptions;
 import org.springframework.data.redis.core.types.Expiration;
 import org.springframework.data.redis.util.ByteUtils;
+import org.springframework.lang.Contract;
 import org.springframework.util.Assert;
 import org.springframework.util.ClassUtils;
 import org.springframework.util.ObjectUtils;
@@ -246,7 +247,6 @@ class DefaultRedisCacheWriter implements RedisCacheWriter {
 		return execute(name, connection -> doGet(connection, name, key, ttl));
 	}
 
-	@SuppressWarnings("NullAway")
 	private byte @Nullable [] doGet(RedisConnection connection, String name, byte[] key, @Nullable Duration ttl) {
 
 		RedisStringCommands commands = connection.stringCommands();
@@ -352,7 +352,6 @@ class DefaultRedisCacheWriter implements RedisCacheWriter {
 		}
 	}
 
-	@SuppressWarnings("NullAway")
 	private void doPut(RedisConnection connection, String name, byte[] key, byte[] value, @Nullable Duration ttl) {
 
 		if (hasExpiration(ttl)) {
@@ -377,7 +376,6 @@ class DefaultRedisCacheWriter implements RedisCacheWriter {
 	}
 
 	@Override
-	@SuppressWarnings("NullAway")
 	public byte[] putIfAbsent(String name, byte[] key, byte[] value, @Nullable Duration ttl) {
 
 		Assert.notNull(name, "Name must not be null");
@@ -609,6 +607,7 @@ class DefaultRedisCacheWriter implements RedisCacheWriter {
 		return duration != null && !duration.isZero() && !duration.isNegative();
 	}
 
+	@Contract("null -> false")
 	private static boolean hasExpiration(@Nullable Duration ttl) {
 		return ttl != null && ttl.toMillis() > 0;
 	}
@@ -731,7 +730,6 @@ class DefaultRedisCacheWriter implements RedisCacheWriter {
 		}
 
 		@Override
-		@SuppressWarnings("NullAway")
 		public CompletableFuture<byte[]> retrieve(String name, byte[] key, @Nullable Duration ttl) {
 
 			return doWithConnection(connection -> {
@@ -758,7 +756,6 @@ class DefaultRedisCacheWriter implements RedisCacheWriter {
 			});
 		}
 
-		@SuppressWarnings("NullAway")
 		private Mono<Boolean> doStore(byte[] cacheKey, byte[] value, @Nullable Duration ttl,
 				ReactiveRedisConnection connection) {
 
