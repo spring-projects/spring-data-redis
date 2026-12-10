@@ -16,6 +16,7 @@
 package org.springframework.data.redis.connection.lettuce;
 
 import io.lettuce.core.LettuceFutures;
+import io.lettuce.core.MigrateArgs;
 import io.lettuce.core.RedisFuture;
 import io.lettuce.core.api.async.RedisKeyAsyncCommands;
 import io.lettuce.core.api.async.RedisServerAsyncCommands;
@@ -225,8 +226,10 @@ class LettuceServerCommands implements RedisServerCommands {
 		Assert.notNull(key, "Key must not be null");
 		Assert.notNull(target, "Target node must not be null");
 
-		connection.invoke().just(RedisKeyAsyncCommands::migrate, target.getRequiredHost(), target.getRequiredPort(), key,
-				dbIndex, timeout);
+		MigrateArgs<byte[]> args = LettuceConverters.toMigrateArgs(key, option);
+
+		connection.invoke().just(RedisKeyAsyncCommands::migrate, target.getRequiredHost(), target.getRequiredPort(),
+				dbIndex, timeout, args);
 	}
 
 	public RedisClusterCommands<byte[], byte[]> getConnection() {

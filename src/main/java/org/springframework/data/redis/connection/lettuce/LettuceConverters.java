@@ -55,6 +55,7 @@ import org.springframework.data.redis.connection.RedisClusterNode.SlotRange;
 import org.springframework.data.redis.connection.RedisListCommands.Direction;
 import org.springframework.data.redis.connection.RedisListCommands.Position;
 import org.springframework.data.redis.connection.RedisNode.NodeType;
+import org.springframework.data.redis.connection.RedisServerCommands.MigrateOption;
 import org.springframework.data.redis.connection.RedisStringCommands.SetOption;
 import org.springframework.data.redis.connection.SortParameters.Order;
 import org.springframework.data.redis.connection.convert.Converters;
@@ -770,6 +771,23 @@ public abstract class LettuceConverters extends Converters {
 		}
 
 		return adapter.applyTemporal(args::ex, args::exAt);
+	}
+
+	/**
+	 * Convert {@link MigrateOption} to {@link MigrateArgs}.
+	 *
+	 * @since 4.2.1
+	 */
+	static <K> MigrateArgs<K> toMigrateArgs(K key, @Nullable MigrateOption option) {
+
+		MigrateArgs<K> args = MigrateArgs.Builder.key(key);
+		if (option == MigrateOption.COPY) {
+			args.copy();
+		} else if (option == MigrateOption.REPLACE) {
+			args.replace();
+		}
+
+		return args;
 	}
 
 	@SuppressWarnings("NullAway")
