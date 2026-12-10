@@ -250,38 +250,12 @@ class ReversedRedisListView<E> implements RedisList<E> {
 
 	@Override
 	public boolean removeAll(Collection<?> collection) {
-
-		Objects.requireNonNull(collection);
-
-		Iterator<?> it = iterator();
-		boolean modified = false;
-
-		while (it.hasNext()) {
-			if (collection.contains(it.next())) {
-				it.remove();
-				modified = true;
-			}
-		}
-
-		return modified;
+		return this.base.removeAll(collection);
 	}
 
 	@Override
 	public boolean retainAll(Collection<?> collection) {
-
-		Objects.requireNonNull(collection);
-
-		Iterator<E> it = iterator();
-		boolean modified = false;
-
-		while (it.hasNext()) {
-			if (!collection.contains(it.next())) {
-				it.remove();
-				modified = true;
-			}
-		}
-
-		return modified;
+		return this.base.retainAll(collection);
 	}
 
 	@Override

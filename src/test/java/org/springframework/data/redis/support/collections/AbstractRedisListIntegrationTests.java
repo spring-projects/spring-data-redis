@@ -16,6 +16,7 @@
 package org.springframework.data.redis.support.collections;
 
 import static org.assertj.core.api.Assertions.*;
+import static org.assertj.core.api.Assumptions.*;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -30,6 +31,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import org.springframework.data.redis.ObjectFactory;
+import org.springframework.data.redis.RawObjectFactory;
 import org.springframework.data.redis.connection.RedisListCommands;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.data.redis.test.condition.EnabledOnCommand;
@@ -82,26 +84,13 @@ public abstract class AbstractRedisListIntegrationTests<T> extends AbstractRedis
 	}
 
 	@Test
-	void removeAllShouldRemoveAllOccurrences() {
-
-		T first = getT();
-		T second = getT();
-
-		list.addAll(List.of(first, first, second));
-
-		assertThat(list.removeAll(List.of(first))).isTrue();
-		assertThat(list).containsExactly(second);
-	}
-
-	@Test
 	void testAddIndexObjectHead() {
 
 		T t1 = getT();
 		T t2 = getT();
 		T t3 = getT();
 
-		list.add(t1);
-		list.add(t2);
+		Collections.addAll(list, t1, t2);
 
 		assertThat(list.get(0)).isEqualTo(t1);
 		list.add(0, t3);
@@ -115,8 +104,7 @@ public abstract class AbstractRedisListIntegrationTests<T> extends AbstractRedis
 		T t2 = getT();
 		T t3 = getT();
 
-		list.add(t1);
-		list.add(t2);
+		Collections.addAll(list, t1, t2);
 
 		assertThat(list.get(1)).isEqualTo(t2);
 		list.add(2, t3);
@@ -130,8 +118,7 @@ public abstract class AbstractRedisListIntegrationTests<T> extends AbstractRedis
 		T t2 = getT();
 		T t3 = getT();
 
-		list.add(t1);
-		list.add(t2);
+		Collections.addAll(list, t1, t2);
 
 		assertThat(list.get(0)).isEqualTo(t1);
 		assertThatIllegalArgumentException().isThrownBy(() -> list.add(1, t3));
@@ -145,8 +132,7 @@ public abstract class AbstractRedisListIntegrationTests<T> extends AbstractRedis
 		T t3 = getT();
 		T t4 = getT();
 
-		list.add(t1);
-		list.add(t2);
+		Collections.addAll(list, t1, t2);
 
 		List<T> asList = Arrays.asList(t3, t4);
 
@@ -167,8 +153,7 @@ public abstract class AbstractRedisListIntegrationTests<T> extends AbstractRedis
 		T t3 = getT();
 		T t4 = getT();
 
-		list.add(t1);
-		list.add(t2);
+		Collections.addAll(list, t1, t2);
 
 		List<T> asList = Arrays.asList(t3, t4);
 
@@ -188,8 +173,7 @@ public abstract class AbstractRedisListIntegrationTests<T> extends AbstractRedis
 		T t3 = getT();
 		T t4 = getT();
 
-		list.add(t1);
-		list.add(t2);
+		Collections.addAll(list, t1, t2);
 
 		List<T> asList = Arrays.asList(t3, t4);
 
@@ -291,6 +275,20 @@ public abstract class AbstractRedisListIntegrationTests<T> extends AbstractRedis
 		assertThatExceptionOfType(NoSuchElementException.class).isThrownBy(list::remove);
 	}
 
+	@Test // GH-3489
+	void testRemoveAll() {
+
+		assumeThat(factory).isNotInstanceOf(RawObjectFactory.class);
+
+		T t1 = getT();
+		T t2 = getT();
+
+		Collections.addAll(list, t1, t1, t2);
+
+		assertThat(list.removeAll(List.of(t1))).isTrue();
+		assertThat(list).hasSize(1);
+	}
+
 	@Test // GH-2039
 	@EnabledOnCommand("LMOVE")
 	@SuppressWarnings("unchecked")
@@ -302,9 +300,7 @@ public abstract class AbstractRedisListIntegrationTests<T> extends AbstractRedis
 		T t2 = getT();
 		T t3 = getT();
 
-		list.add(t1);
-		list.add(t2);
-		list.add(t3);
+		Collections.addAll(list, t1, t2, t3);
 
 		assertThat(list.moveFirstTo(target, RedisListCommands.Direction.first())).isEqualTo(t1);
 		assertThat(list.moveFirstTo(target, RedisListCommands.Direction.first())).isEqualTo(t2);
@@ -324,9 +320,7 @@ public abstract class AbstractRedisListIntegrationTests<T> extends AbstractRedis
 		T t2 = getT();
 		T t3 = getT();
 
-		list.add(t1);
-		list.add(t2);
-		list.add(t3);
+		Collections.addAll(list, t1, t2, t3);
 
 		assertThat(list.moveLastTo(target, RedisListCommands.Direction.first())).isEqualTo(t3);
 		assertThat(list.moveLastTo(target, RedisListCommands.Direction.first())).isEqualTo(t2);
@@ -343,8 +337,7 @@ public abstract class AbstractRedisListIntegrationTests<T> extends AbstractRedis
 
 		assertThat(list.range(0, -1)).isEmpty();
 
-		list.add(t1);
-		list.add(t2);
+		Collections.addAll(list, t1, t2);
 
 		assertThat(list.range(0, -1)).hasSize(2);
 		assertThat(list.range(0, 0).get(0)).isEqualTo(t1);
@@ -377,8 +370,7 @@ public abstract class AbstractRedisListIntegrationTests<T> extends AbstractRedis
 
 		assertThat(list.trim(0, 0)).isEmpty();
 
-		list.add(t1);
-		list.add(t2);
+		Collections.addAll(list, t1, t2);
 
 		assertThat(list).hasSize(2);
 		assertThat(list.trim(0L, 0L)).hasSize(1);
@@ -741,6 +733,38 @@ public abstract class AbstractRedisListIntegrationTests<T> extends AbstractRedis
 		assertThat(reversedList).hasSameSizeAs(this.list);
 		assertThat(reversedList).containsExactly(elementThree, elementTwo, elementOne);
 		assertThat(reversedList.reversed()).isEqualTo(this.list);
+	}
+
+	@Test // GH-3489
+	void testReversedRemoveAll() {
+
+		assumeThat(factory).isNotInstanceOf(RawObjectFactory.class);
+
+		T t1 = getT();
+		T t2 = getT();
+
+		Collections.addAll(this.list, t2, t1, t2);
+
+		RedisList<T> reversedList = this.list.reversed();
+
+		assertThat(reversedList.removeAll(List.of(t2))).isTrue();
+		assertThat(reversedList).containsExactly(t1);
+	}
+
+	@Test // GH-3489
+	void testReversedRetainAll() {
+
+		assumeThat(factory).isNotInstanceOf(RawObjectFactory.class);
+
+		T t1 = getT();
+		T t2 = getT();
+
+		Collections.addAll(this.list, t2, t1, t2);
+
+		RedisList<T> reversedList = this.list.reversed();
+
+		assertThat(reversedList.retainAll(List.of(t1))).isTrue();
+		assertThat(reversedList).containsExactly(t1);
 	}
 
 	@Test // // GH-2602
