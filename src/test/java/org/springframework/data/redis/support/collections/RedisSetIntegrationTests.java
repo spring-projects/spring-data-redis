@@ -38,10 +38,6 @@ public class RedisSetIntegrationTests extends AbstractRedisSetIntegrationTests<O
 		super(factory, template);
 	}
 
-	RedisStore copyStore(RedisStore store) {
-		return new DefaultRedisSet(store.getKey().toString(), store.getOperations());
-	}
-
 	AbstractRedisCollection<Object> createCollection() {
 		String redisName = getClass().getName();
 		return new DefaultRedisSet(redisName, template);
