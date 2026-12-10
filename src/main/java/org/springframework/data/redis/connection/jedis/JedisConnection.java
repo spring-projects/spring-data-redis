@@ -870,6 +870,7 @@ public class JedisConnection extends AbstractRedisConnection {
 		 * Close the connection state and clean up resources.
 		 */
 		public abstract void close();
+
 	}
 
 	/**
@@ -1140,11 +1141,9 @@ public class JedisConnection extends AbstractRedisConnection {
 			}
 
 			// Clean up any open transaction to return connection to the pool
-			try (AbstractTransaction currentTransaction = getRequiredTransaction()) {
-				// Try to discard first to cleanly end the transaction
-				currentTransaction.discard();
-			} catch (Exception ignored) {
-				// Transaction might not be in a state that allows discard
+			AbstractTransaction transaction = getTransaction();
+			if (transaction != null) {
+				doExceptionThrowingOperationSafely(transaction::close, "Cannot close transaction");
 			}
 			setTransaction(null);
 			this.isMultiExecuted = false;

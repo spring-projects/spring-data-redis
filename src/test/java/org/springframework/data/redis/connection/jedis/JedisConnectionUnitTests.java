@@ -86,6 +86,18 @@ class JedisConnectionUnitTests {
 				.isThrownBy(() -> connection.pSubscribe(listener, "channel-*".getBytes()));
 	}
 
+	@Test // GH-3519
+	void closeShouldReleaseWatchedTransactionWithoutDiscard() {
+
+		JedisConnection connection = watchOnlyConnection();
+		AbstractTransaction transaction = connection.getRequiredTransaction();
+
+		connection.close();
+
+		verify(transaction).close();
+		verify(transaction, never()).discard();
+	}
+
 	private static JedisConnection watchOnlyConnection() {
 
 		UnifiedJedis jedis = mock(UnifiedJedis.class);
