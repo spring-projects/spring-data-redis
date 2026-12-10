@@ -54,8 +54,6 @@ public abstract class AbstractRedisCollectionIntegrationTests<T> {
 
 	abstract AbstractRedisCollection<T> createCollection();
 
-	abstract RedisStore copyStore(RedisStore store);
-
 	@SuppressWarnings("rawtypes")
 	AbstractRedisCollectionIntegrationTests(ObjectFactory<T> factory, RedisTemplate template) {
 		this.factory = factory;
@@ -140,11 +138,6 @@ public abstract class AbstractRedisCollectionIntegrationTests<T> {
 		assertThat(collection.addAll(list)).isTrue();
 		assertThat(collection).contains((T[]) list.toArray());
 		assertThat(collection).contains(t1, t2, t3);
-	}
-
-	@Test
-	void testEquals() {
-		// assertEquals(collection, copyStore(collection));
 	}
 
 	@Test
