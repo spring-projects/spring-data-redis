@@ -39,10 +39,6 @@ public class RedisListIntegrationTests extends AbstractRedisListIntegrationTests
 		super(factory, template);
 	}
 
-	RedisStore copyStore(RedisStore store) {
-		return RedisList.create(store.getKey(), store.getOperations());
-	}
-
 	AbstractRedisCollection<Object> createCollection() {
 		return new DefaultRedisList<Object>(getClass().getName(), this.template);
 	}
