@@ -200,13 +200,12 @@ public class JedisConnection extends AbstractRedisConnection {
 		this.jedis = jedis;
 		this.delegate = new UnifiedJedisDelegate();
 		this.pool = null;
-		this.sentinelConfig = DefaultJedisClientConfig.builder().protocol(RedisProtocol.RESP2).autoNegotiateProtocol(false)
+		this.sentinelConfig = applyProtocol(DefaultJedisClientConfig.builder(), null)
 				.build();
 	}
 
 	private static DefaultJedisClientConfig createConfig(int dbIndex, @Nullable String clientName) {
-		return DefaultJedisClientConfig.builder().database(dbIndex).clientName(clientName).protocol(RedisProtocol.RESP2)
-				.autoNegotiateProtocol(false).build();
+		return applyProtocol(DefaultJedisClientConfig.builder().database(dbIndex).clientName(clientName), null).build();
 	}
 
 	private @Nullable Object doInvoke(boolean status, Function<UnifiedJedis, Object> directFunction,
@@ -673,6 +672,27 @@ public class JedisConnection extends AbstractRedisConnection {
 
 	protected Jedis getJedis(@NonNull RedisNode node) {
 		return new Jedis(JedisConverters.toHostAndPort(node), this.sentinelConfig);
+	}
+
+	/**
+	 * Utility method to consistently configure the requested protocol. We consider RESP2 as the server-default as there
+	 * is no server yet that would default to RESP3 yet. Once this is the case, we will have to update our code here.
+	 * <p>
+	 * Jedis is a bit quirky. It wants to validate the protocol choice so configuring e.g. RESP2 issues {@code HELLO} and
+	 * that fails on pre-6.0 servers as HELLO was introduced with RESP3 and Redis 6.0. Also, it fails on servers where
+	 * {@code HELLO} was renamed leaving RESP2 the only choice.
+	 */
+	static DefaultJedisClientConfig.Builder applyProtocol(DefaultJedisClientConfig.Builder builder,
+			@Nullable RedisProtocol protocol) {
+
+		if (protocol == null || protocol == RedisProtocol.RESP2) {
+			builder.serverDefaultProtocol();
+		} else {
+			builder.protocol(protocol);
+		}
+		builder.autoNegotiateProtocol(false);
+
+		return builder;
 	}
 
 	private @Nullable <T> T doWithJedis(@NonNull Function<@NonNull UnifiedJedis, T> callback) {

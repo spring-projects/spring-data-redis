@@ -128,8 +128,8 @@ public class JedisConnectionFactory
 
 	private @Nullable ClusterTopologyProvider topologyProvider;
 
-	private JedisClientConfig clientConfig = DefaultJedisClientConfig.builder().protocol(RedisProtocol.RESP2)
-			.autoNegotiateProtocol(false).build();
+	private JedisClientConfig clientConfig = JedisConnection.applyProtocol(DefaultJedisClientConfig.builder(), null)
+			.build();
 
 	private final JedisClientConfiguration clientConfiguration;
 
@@ -735,7 +735,7 @@ public class JedisConnectionFactory
 		this.clientConfiguration.getClientName().ifPresent(builder::clientName);
 		builder.connectionTimeoutMillis(getConnectTimeout());
 		builder.socketTimeoutMillis(getReadTimeout());
-		builder.protocol(getRedisProtocol()).autoNegotiateProtocol(false);
+		JedisConnection.applyProtocol(builder, this.clientConfiguration.getProtocol());
 
 		builder.clientSetInfoConfig(new ClientSetInfoConfig(DriverInfo.builder()
 				.addUpstreamDriver(RedisClientLibraryInfo.FRAMEWORK_NAME, RedisClientLibraryInfo.getVersion()).build()));
@@ -1249,10 +1249,6 @@ public class JedisConnectionFactory
 
 	private int getReadTimeout() {
 		return Math.toIntExact(clientConfiguration.getReadTimeout().toMillis());
-	}
-
-	private RedisProtocol getRedisProtocol() {
-		return clientConfig.getRedisProtocol();
 	}
 
 	private MutableJedisClientConfiguration getMutableConfiguration() {

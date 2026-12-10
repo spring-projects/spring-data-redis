@@ -31,6 +31,7 @@ import java.io.IOException;
 import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.time.temporal.ChronoUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 import javax.net.ssl.HttpsURLConnection;
@@ -380,7 +381,7 @@ class JedisConnectionFactoryUnitTests {
 	}
 
 	@Test // DATAREDIS-574
-	void shouldDenyChangesToImmutableClientConfiguration() throws NoSuchAlgorithmException {
+	void shouldDenyChangesToImmutableClientConfiguration() {
 
 		connectionFactory = new JedisConnectionFactory(new RedisStandaloneConfiguration(),
 				JedisClientConfiguration.defaultConfiguration());
@@ -407,7 +408,7 @@ class JedisConnectionFactoryUnitTests {
 		assertThat(connectionFactory.isRunning()).isTrue();
 	}
 
-	@Test // GH-3007
+	@Test // GH-3007, GH-3511
 	void clientConfigurationAppliesCustomizer() {
 
 		JedisClientConfig resp3Config = apply(
@@ -416,19 +417,49 @@ class JedisConnectionFactoryUnitTests {
 		assertThat(resp3Config.getRedisProtocol()).isEqualTo(RedisProtocol.RESP3);
 
 		JedisClientConfig resp2Config = apply(
-				JedisClientConfiguration.builder().customize(it -> it.protocol(RedisProtocol.RESP2)).build());
+				JedisClientConfiguration.builder().customize(it -> it.protocol(RedisProtocol.RESP2).autoNegotiateProtocol(true))
+						.build());
 
 		assertThat(resp2Config.getRedisProtocol()).isEqualTo(RedisProtocol.RESP2);
+		assertThat(resp2Config.isAutoNegotiateProtocol()).isTrue();
 	}
 
-	private static JedisClientConfig apply(JedisClientConfiguration configuration) {
+	@Test // GH-3511
+	void resp2UsesServerDefaultProtocol() {
 
+		JedisClientConfig config = apply(JedisClientConfiguration.builder().build());
+		assertThat(config.getRedisProtocol()).isNull();
+
+		config = apply(JedisClientConfiguration.builder().protocol(RedisProtocol.RESP2).build());
+		assertThat(config.getRedisProtocol()).isNull();
+	}
+
+	@Test // GH-3511
+	void clientConfigurationAppliesProtocol() {
+
+		JedisClientConfig config = apply(JedisClientConfiguration.builder().protocol(RedisProtocol.RESP3).build());
+
+		assertThat(config.getRedisProtocol()).isEqualTo(RedisProtocol.RESP3);
+		assertThat(config.isAutoNegotiateProtocol()).isFalse();
+	}
+
+	@Test // GH-3511
+	void reinitializationAppliesCustomization() {
+
+		AtomicBoolean first = new AtomicBoolean(true);
 		JedisConnectionFactory connectionFactory = new JedisConnectionFactory(new RedisStandaloneConfiguration(),
-				configuration);
+				JedisClientConfiguration.builder().customize(it -> {
+					if (first.getAndSet(false)) {
+						it.resp3();
+					}
+				}).build());
 		connectionFactory.setEarlyStartup(false);
+
+		connectionFactory.afterPropertiesSet();
 		connectionFactory.afterPropertiesSet();
 
-		return (JedisClientConfig) ReflectionTestUtils.getField(connectionFactory, "clientConfig");
+		JedisClientConfig config = getJedisClientConfig(connectionFactory);
+		assertThat(config.getRedisProtocol()).isNull();
 	}
 
 	@Test // GH-2866
@@ -749,4 +780,20 @@ class JedisConnectionFactoryUnitTests {
 
 		return connectionFactorySpy;
 	}
+
+	private static JedisClientConfig apply(JedisClientConfiguration configuration) {
+
+		JedisConnectionFactory connectionFactory = new JedisConnectionFactory(new RedisStandaloneConfiguration(),
+				configuration);
+		connectionFactory.setEarlyStartup(false);
+		connectionFactory.afterPropertiesSet();
+
+		return getJedisClientConfig(connectionFactory);
+	}
+
+	private static JedisClientConfig getJedisClientConfig(JedisConnectionFactory connectionFactory) {
+		return (JedisClientConfig) ReflectionTestUtils.getField(connectionFactory, "clientConfig");
+	}
+
 }
+
