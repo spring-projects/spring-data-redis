@@ -763,13 +763,7 @@ public class RedisTemplate<K, V> extends RedisAccessor implements RedisOperation
 	public Boolean expire(@NonNull K key, @NonNull Expiration expiration) {
 
 		byte[] rawKey = rawKey(key);
-		long rawTimeout = expiration.getExpirationTimeInMilliseconds();
-
-		if (expiration.isUnixTimestamp()) {
-			return doWithKeys(connection -> connection.pExpireAt(rawKey, rawTimeout));
-		}
-
-		return doWithKeys(connection -> connection.pExpire(rawKey, rawTimeout));
+		return doWithKeys(connection -> connection.applyExpiration(rawKey, expiration, ExpirationOptions.none()));
 	}
 
 	@Override

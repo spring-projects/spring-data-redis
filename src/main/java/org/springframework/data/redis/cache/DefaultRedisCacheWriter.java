@@ -15,7 +15,6 @@
  */
 package org.springframework.data.redis.cache;
 
-import org.springframework.util.StringUtils;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
@@ -25,7 +24,6 @@ import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -48,6 +46,7 @@ import org.springframework.data.redis.util.ByteUtils;
 import org.springframework.util.Assert;
 import org.springframework.util.ClassUtils;
 import org.springframework.util.ObjectUtils;
+import org.springframework.util.StringUtils;
 
 /**
  * {@link RedisCacheWriter} implementation capable of reading/writing binary data from/to Redis in {@literal standalone}
@@ -251,7 +250,7 @@ class DefaultRedisCacheWriter implements RedisCacheWriter {
 	private byte @Nullable [] doGet(RedisConnection connection, String name, byte[] key, @Nullable Duration ttl) {
 
 		RedisStringCommands commands = connection.stringCommands();
-		byte[] result = isPositiveDuration(ttl) ? commands.getEx(key, Expiration.from(ttl)) : commands.get(key);
+		byte[] result = hasExpiration(ttl) ? commands.getEx(key, Expiration.from(ttl)) : commands.get(key);
 
 		statistics.incGets(name);
 
@@ -271,7 +270,7 @@ class DefaultRedisCacheWriter implements RedisCacheWriter {
 		Assert.notNull(name, "Name must not be null");
 		Assert.notNull(key, "Key must not be null");
 
-		boolean withTtl = isPositiveDuration(ttl);
+		boolean withTtl = hasExpiration(ttl);
 
 		// double-checked locking optimization
 		if (isLockingCacheWriter()) {
@@ -356,7 +355,7 @@ class DefaultRedisCacheWriter implements RedisCacheWriter {
 	@SuppressWarnings("NullAway")
 	private void doPut(RedisConnection connection, String name, byte[] key, byte[] value, @Nullable Duration ttl) {
 
-		if (isPositiveDuration(ttl)) {
+		if (hasExpiration(ttl)) {
 			connection.stringCommands().set(key, value, SetCondition.upsert(),
 					Expiration.from(ttl.toMillis(), TimeUnit.MILLISECONDS));
 		} else {
@@ -395,7 +394,7 @@ class DefaultRedisCacheWriter implements RedisCacheWriter {
 
 				boolean put;
 
-				if (isPositiveDuration(ttl)) {
+				if (hasExpiration(ttl)) {
 					put = ObjectUtils.nullSafeEquals(
 							connection.stringCommands().set(key, value, SetCondition.ifAbsent(), Expiration.from(ttl)), true);
 				} else {
@@ -513,7 +512,7 @@ class DefaultRedisCacheWriter implements RedisCacheWriter {
 	void doLock(String name, Object contextualKey, @Nullable Object contextualValue, RedisConnection connection) {
 
 		RedisStringCommands commands = connection.stringCommands();
-		Expiration expiration = Expiration.from(this.lockTtl.getTimeToLive(contextualKey, contextualValue));
+		Expiration expiration = toExpiration(this.lockTtl.getTimeToLive(contextualKey, contextualValue));
 		byte[] cacheLockKey = createCacheLockKey(name);
 
 		while (!ObjectUtils.nullSafeEquals(commands.set(cacheLockKey, new byte[0], SetCondition.ifAbsent(), expiration),
@@ -608,6 +607,14 @@ class DefaultRedisCacheWriter implements RedisCacheWriter {
 
 	private static boolean isPositiveDuration(@Nullable Duration duration) {
 		return duration != null && !duration.isZero() && !duration.isNegative();
+	}
+
+	private static boolean hasExpiration(@Nullable Duration ttl) {
+		return ttl != null && ttl.toMillis() > 0;
+	}
+
+	private static Expiration toExpiration(Duration ttl) {
+		return hasExpiration(ttl) ? Expiration.from(ttl) : Expiration.persistent();
 	}
 
 	/**
@@ -733,7 +740,7 @@ class DefaultRedisCacheWriter implements RedisCacheWriter {
 				Mono<?> cacheLockCheck = isLockingCacheWriter() ? waitForLock(connection, name) : Mono.empty();
 				ReactiveStringCommands stringCommands = connection.stringCommands();
 
-				Mono<ByteBuffer> get = isPositiveDuration(ttl) ? stringCommands.getEx(wrappedKey, Expiration.from(ttl))
+				Mono<ByteBuffer> get = hasExpiration(ttl) ? stringCommands.getEx(wrappedKey, Expiration.from(ttl))
 						: stringCommands.get(wrappedKey);
 
 				return cacheLockCheck.then(get).map(ByteUtils::getBytes);
@@ -758,7 +765,7 @@ class DefaultRedisCacheWriter implements RedisCacheWriter {
 			ByteBuffer wrappedKey = ByteBuffer.wrap(cacheKey);
 			ByteBuffer wrappedValue = ByteBuffer.wrap(value);
 
-			if (isPositiveDuration(ttl)) {
+			if (hasExpiration(ttl)) {
 				return connection.stringCommands().set(wrappedKey, wrappedValue, SetCondition.upsert(),
 						Expiration.from(ttl.toMillis(), TimeUnit.MILLISECONDS));
 			} else {
@@ -823,7 +830,7 @@ class DefaultRedisCacheWriter implements RedisCacheWriter {
 
 			ByteBuffer key = ByteBuffer.wrap(createCacheLockKey(name));
 			ByteBuffer value = ByteBuffer.wrap(new byte[0]);
-			Expiration expiration = Expiration.from(lockTtl.getTimeToLive(contextualKey, contextualValue));
+			Expiration expiration = toExpiration(lockTtl.getTimeToLive(contextualKey, contextualValue));
 
 			return connection.stringCommands().set(key, value, SetCondition.ifAbsent(), expiration) //
 					// Ensure we emit an object, otherwise, the Mono.usingWhen operator doesn't run the inner resource function.

@@ -89,6 +89,7 @@ public interface ValueOperations<K, V> {
 	 * @throws IllegalArgumentException if either {@code key}, {@code value} or {@code timeout} is not present.
 	 * @see <a href="https://redis.io/commands/set">Redis Documentation: SET</a>
 	 * @since 2.1
+	 * @see Expiration#from(Duration)
 	 */
 	default void set(@NonNull K key, @NonNull V value, @NonNull Duration timeout) {
 
@@ -157,6 +158,7 @@ public interface ValueOperations<K, V> {
 	 * @return {@literal null} when used in pipeline / transaction.
 	 * @see <a href="https://redis.io/commands/set">Redis Documentation: SET</a>
 	 * @since 3.5
+	 * @see Expiration#from(Duration)
 	 */
 	@Nullable
 	default V setGet(@NonNull K key, @NonNull V value, @NonNull Duration duration) {
@@ -227,11 +229,12 @@ public interface ValueOperations<K, V> {
 	 * @param key must not be {@literal null}.
 	 * @param value must not be {@literal null}.
 	 * @param timeout must not be {@literal null}.
-	 * @return {@literal true} if the value was set, {@literal false} if {@code key} already exists. {@literal null}
-	 *         when used in pipeline / transaction.
+	 * @return {@literal true} if the value was set, {@literal false} if {@code key} already exists. {@literal null} when
+	 *         used in pipeline / transaction.
 	 * @throws IllegalArgumentException if either {@code key}, {@code value} or {@code timeout} is not present.
 	 * @see <a href="https://redis.io/commands/set">Redis Documentation: SET</a>
 	 * @since 2.1
+	 * @see Expiration#from(Duration)
 	 */
 	default Boolean setIfAbsent(@NonNull K key, @NonNull V value, @NonNull Duration timeout) {
 
@@ -293,11 +296,12 @@ public interface ValueOperations<K, V> {
 	 * @param key must not be {@literal null}.
 	 * @param value must not be {@literal null}.
 	 * @param timeout must not be {@literal null}.
-	 * @return {@literal true} if the value was set, {@literal false} if {@code key} does not exist. {@literal null}
-	 *         when used in pipeline / transaction.
+	 * @return {@literal true} if the value was set, {@literal false} if {@code key} does not exist. {@literal null} when
+	 *         used in pipeline / transaction.
 	 * @throws IllegalArgumentException if either {@code key}, {@code value} or {@code timeout} is not present.
 	 * @see <a href="https://redis.io/commands/set">Redis Documentation: SET</a>
 	 * @since 2.1
+	 * @see Expiration#from(Duration)
 	 */
 	default Boolean setIfPresent(@NonNull K key, @NonNull V value, @NonNull Duration timeout) {
 		return setIfPresent(key, value, Expiration.from(timeout));
@@ -392,6 +396,7 @@ public interface ValueOperations<K, V> {
 	 * @return {@literal null} when key does not exist or used in pipeline / transaction.
 	 * @see <a href="https://redis.io/commands/getex">Redis Documentation: GETEX</a>
 	 * @since 2.6
+	 * @see Expiration#from(Duration)
 	 */
 	@Nullable
 	V getAndExpire(@NonNull K key, @NonNull Duration timeout);

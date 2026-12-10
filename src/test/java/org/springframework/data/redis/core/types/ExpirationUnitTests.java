@@ -124,4 +124,19 @@ class ExpirationUnitTests {
 		assertThat(timestamp.getExpirationInstant(TimeUnit.MILLISECONDS)).isEqualTo(Instant.ofEpochSecond(1700000000L));
 		assertThat(timestamp.getExpirationInstant(TimeUnit.SECONDS)).isEqualTo(Instant.ofEpochSecond(1700000000L));
 	}
+
+	@Test // GH-3475
+	void fromZeroShouldCreateExpiration() {
+
+		assertThat(Expiration.from(Duration.ZERO)).isEqualTo(Expiration.from(0, TimeUnit.SECONDS));
+		assertThat(Expiration.from(Duration.ZERO).isPersistent()).isFalse();
+	}
+
+	@Test // GH-3475
+	void fromOrPersistentShouldCreateExpiration() {
+
+		assertThat(Expiration.fromOrPersistent(Duration.ZERO).isPersistent()).isTrue();
+		assertThat(Expiration.fromOrPersistent(Duration.ofMillis(1500))).isEqualTo(Expiration.milliseconds(1500));
+		assertThat(Expiration.fromOrPersistent(Duration.ofSeconds(60))).isEqualTo(Expiration.seconds(60));
+	}
 }

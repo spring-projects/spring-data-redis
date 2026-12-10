@@ -70,6 +70,7 @@ public interface ReactiveValueOperations<K, V> {
 	 * @param value
 	 * @param timeout must not be {@literal null}.
 	 * @see <a href="https://redis.io/commands/set">Redis Documentation: SET</a>
+	 * @see Expiration#from(Duration)
 	 */
 	default Mono<Boolean> set(K key, V value, Duration timeout) {
 		return set(key, value, Expiration.from(timeout));
@@ -109,6 +110,7 @@ public interface ReactiveValueOperations<K, V> {
 	 * @param timeout must not be {@literal null}.
 	 * @see <a href="https://redis.io/commands/setex">Redis Documentation: SETEX</a>
 	 * @since 3.5
+	 * @see Expiration#from(Duration)
 	 */
 	default Mono<V> setGet(K key, V value, Duration timeout) {
 		return setGet(key, value, Expiration.from(timeout));
@@ -161,6 +163,7 @@ public interface ReactiveValueOperations<K, V> {
 	 * @return {@literal true} if the value was set, {@literal false} if {@code key} already exists.
 	 * @since 2.1
 	 * @see <a href="https://redis.io/commands/set">Redis Documentation: SET</a>
+	 * @see Expiration#from(Duration)
 	 */
 	default Mono<Boolean> setIfAbsent(K key, V value, Duration timeout) {
 		return setIfAbsent(key, value, Expiration.from(timeout));
@@ -199,6 +202,7 @@ public interface ReactiveValueOperations<K, V> {
 	 * @return {@literal true} if the value was set, {@literal false} if {@code key} does not exist.
 	 * @since 2.1
 	 * @see <a href="https://redis.io/commands/set">Redis Documentation: SET</a>
+	 * @see Expiration#from(Duration)
 	 */
 	default Mono<Boolean> setIfPresent(K key, V value, Duration timeout) {
 		return setIfPresent(key, value, Expiration.from(timeout));
@@ -262,6 +266,7 @@ public interface ReactiveValueOperations<K, V> {
 	 * @param timeout must not be {@literal null}.
 	 * @see <a href="https://redis.io/commands/getex">Redis Documentation: GETEX</a>
 	 * @since 2.6
+	 * @see Expiration#from(Duration)
 	 */
 	Mono<V> getAndExpire(K key, Duration timeout);
 
