@@ -384,6 +384,7 @@ public interface RedisOperations<K, V> {
 	 * @return {@literal null} when used in pipeline / transaction.
 	 * @throws IllegalArgumentException if the timeout is {@literal null}.
 	 * @since 2.3
+	 * @see Expiration#from(Duration)
 	 */
 	default Boolean expire(@NonNull K key, @NonNull Duration timeout) {
 

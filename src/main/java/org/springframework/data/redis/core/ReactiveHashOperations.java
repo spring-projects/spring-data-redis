@@ -303,6 +303,7 @@ public interface ReactiveHashOperations<H, HK, HV> {
 	 * @throws IllegalArgumentException if the timeout is {@literal null}.
 	 * @see <a href="https://redis.io/docs/latest/commands/hexpire/">Redis Documentation: HEXPIRE</a>
 	 * @since 3.5
+	 * @see Expiration#from(Duration)
 	 */
 	Mono<ExpireChanges<HK>> expire(H key, Duration timeout, Collection<HK> hashKeys);
 

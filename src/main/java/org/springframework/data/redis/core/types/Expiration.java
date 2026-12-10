@@ -73,6 +73,10 @@ public class Expiration {
 	 * converted to {@link TimeUnit#SECONDS}. Units smaller than {@link TimeUnit#MILLISECONDS} are converted to
 	 * {@link TimeUnit#MILLISECONDS} and can lose precision since {@link TimeUnit#MILLISECONDS} is the smallest
 	 * granularity supported by Redis.
+	 * <p>
+	 * Durations shorter than one millisecond, including {@code 0} (zero) as well as most negative durations result in a
+	 * zero expiration that expires keys immediately when applied through {@code EXPIRE}. Durations of <b>exactly</b>
+	 * {@code -1} second map to {@link #persistent()}.
 	 *
 	 * @param expirationTime {@link Long length of time} for the {@link Expiration}.
 	 * @param timeUnit {@link TimeUnit} used to measure the {@link Long expiration time}; can be {@literal null}.
@@ -99,6 +103,10 @@ public class Expiration {
 	 * <p>
 	 * Durations with at least {@literal seconds} resolution uses {@link TimeUnit#SECONDS}. {@link Duration Durations} in
 	 * {@literal milliseconds} use {@link TimeUnit#MILLISECONDS}.
+	 * <p>
+	 * Durations shorter than one millisecond, including {@link Duration#isZero()} as well as most negative durations
+	 * result in a zero expiration that expires keys immediately when applied through {@code EXPIRE}. Durations of
+	 * <b>exactly</b> {@code -1} second map to {@link #persistent()}.
 	 *
 	 * @param duration must not be {@literal null}.
 	 * @return a new {@link Expiration} from the given {@link Duration}.
@@ -108,9 +116,25 @@ public class Expiration {
 
 		Assert.notNull(duration, "Duration must not be null");
 
-		return duration.isZero() ? Expiration.persistent()
-				: TimeoutUtils.hasMillis(duration) ? new Expiration(duration.toMillis(), TimeUnit.MILLISECONDS)
-						: new Expiration(duration.getSeconds(), TimeUnit.SECONDS);
+		return TimeoutUtils.hasMillis(duration) ? new Expiration(duration.toMillis(), TimeUnit.MILLISECONDS)
+				: new Expiration(duration.getSeconds(), TimeUnit.SECONDS);
+	}
+
+	/**
+	 * Creates a new {@link Expiration} with the given, required {@link Duration} or {@link #persistent()} if the
+	 * {@link Duration} is {@link Duration#isZero() zero}.
+	 *
+	 * @param duration must not be {@literal null}.
+	 * @return a new {@link Expiration} from the given {@link Duration} or {@link #persistent()} for a zero
+	 *         {@link Duration}.
+	 * @see #from(Duration)
+	 * @since 4.2.1
+	 */
+	public static Expiration fromOrPersistent(Duration duration) {
+
+		Assert.notNull(duration, "Duration must not be null");
+
+		return duration.isZero() ? persistent() : from(duration);
 	}
 
 	/**

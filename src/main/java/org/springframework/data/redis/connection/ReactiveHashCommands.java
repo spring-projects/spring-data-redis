@@ -887,6 +887,7 @@ public interface ReactiveHashCommands {
 		 * @param fields the {@code field} names to apply expiration to.
 		 * @param ttl the actual timeout.
 		 * @return new instance of {@link HashExpireCommand}.
+		 * @see Expiration#from(Duration)
 		 */
 		public static HashExpireCommand expire(List<ByteBuffer> fields, Duration ttl) {
 

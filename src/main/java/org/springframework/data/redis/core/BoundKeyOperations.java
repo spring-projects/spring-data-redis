@@ -80,6 +80,7 @@ public interface BoundKeyOperations<K> {
 	 *         transaction.
 	 * @throws IllegalArgumentException if the timeout is {@literal null}.
 	 * @since 2.3
+	 * @see Expiration#from(Duration)
 	 */
 	default @Nullable Boolean expire(@NonNull Duration timeout) {
 		return expire(Expiration.from(timeout));

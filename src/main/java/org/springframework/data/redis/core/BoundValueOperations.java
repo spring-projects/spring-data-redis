@@ -76,6 +76,7 @@ public interface BoundValueOperations<K, V> extends BoundKeyOperations<K> {
 	 * @throws IllegalArgumentException if either {@code value} or {@code timeout} is not present.
 	 * @see <a href="https://redis.io/commands/set">Redis Documentation: SET</a>
 	 * @since 2.1
+	 * @see Expiration#from(Duration)
 	 */
 	void set(@NonNull V value, @NonNull Duration timeout);
 
@@ -144,6 +145,7 @@ public interface BoundValueOperations<K, V> extends BoundKeyOperations<K> {
 	 * @return {@literal null} when used in pipeline / transaction.
 	 * @see <a href="https://redis.io/commands/set">Redis Documentation: SET</a>
 	 * @since 3.5
+	 * @see Expiration#from(Duration)
 	 */
 	V setGet(@NonNull V value, @NonNull Duration timeout);
 
@@ -194,6 +196,7 @@ public interface BoundValueOperations<K, V> extends BoundKeyOperations<K> {
 	 * @throws IllegalArgumentException if either {@code value} or {@code timeout} is not present.
 	 * @see <a href="https://redis.io/commands/set">Redis Documentation: SET</a>
 	 * @since 2.1
+	 * @see Expiration#from(Duration)
 	 */
 	Boolean setIfAbsent(@NonNull V value, @NonNull Duration timeout);
 
@@ -246,6 +249,7 @@ public interface BoundValueOperations<K, V> extends BoundKeyOperations<K> {
 	 * @throws IllegalArgumentException if either {@code value} or {@code timeout} is not present.
 	 * @see <a href="https://redis.io/commands/set">Redis Documentation: SET</a>
 	 * @since 2.1
+	 * @see Expiration#from(Duration)
 	 */
 	Boolean setIfPresent(@NonNull V value, @NonNull Duration timeout);
 
@@ -309,6 +313,7 @@ public interface BoundValueOperations<K, V> extends BoundKeyOperations<K> {
 	 * @return {@literal null} when key does not exist or used in pipeline / transaction.
 	 * @see <a href="https://redis.io/commands/getex">Redis Documentation: GETEX</a>
 	 * @since 2.6
+	 * @see Expiration#from(Duration)
 	 */
 	V getAndExpire(@NonNull Duration timeout);
 

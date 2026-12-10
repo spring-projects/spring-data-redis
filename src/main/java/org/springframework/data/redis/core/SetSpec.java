@@ -77,6 +77,7 @@ public interface SetSpec<K, V> {
 	 *
 	 * @param timeout the duration after which the key expires.
 	 * @return this builder.
+	 * @see Expiration#from(Duration)
 	 */
 	default SetSpec<K, V> expire(Duration timeout) {
 		return expiration(Expiration.from(timeout));

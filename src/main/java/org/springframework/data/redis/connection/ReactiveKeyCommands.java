@@ -677,6 +677,7 @@ public interface ReactiveKeyCommands {
 		 *
 		 * @param timeout must not be {@literal null}.
 		 * @return a new {@link ExpireCommand} with {@literal timeout} applied.
+		 * @see Expiration#from(Duration)
 		 */
 		public ExpireCommand timeout(Duration timeout) {
 
@@ -691,6 +692,7 @@ public interface ReactiveKeyCommands {
 		 * @param timeout must not be {@literal null}.
 		 * @return a new {@link ExpireCommand} with {@literal timeout} applied.
 		 * @since 3.5
+		 * @see Expiration#from(Duration)
 		 */
 		public ExpireCommand expire(Duration timeout) {
 
@@ -754,6 +756,7 @@ public interface ReactiveKeyCommands {
 	 * @param timeout must not be {@literal null}.
 	 * @return
 	 * @see <a href="https://redis.io/commands/expire">Redis Documentation: EXPIRE</a>
+	 * @see Expiration#from(Duration)
 	 */
 	default Mono<Boolean> expire(ByteBuffer key, Duration timeout) {
 
@@ -782,6 +785,7 @@ public interface ReactiveKeyCommands {
 	 * @param timeout must not be {@literal null}.
 	 * @return
 	 * @see <a href="https://redis.io/commands/pexpire">Redis Documentation: PEXPIRE</a>
+	 * @see Expiration#from(Duration)
 	 */
 	default Mono<Boolean> pExpire(ByteBuffer key, Duration timeout) {
 

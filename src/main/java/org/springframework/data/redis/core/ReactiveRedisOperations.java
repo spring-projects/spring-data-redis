@@ -416,6 +416,7 @@ public interface ReactiveRedisOperations<K, V> {
 	 * @param key must not be {@literal null}.
 	 * @param timeout must not be {@literal null}.
 	 * @return
+	 * @see Expiration#from(Duration)
 	 */
 	Mono<Boolean> expire(K key, Duration timeout);
 
