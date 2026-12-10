@@ -429,9 +429,11 @@ class JedisConnectionFactoryUnitTests {
 
 		JedisClientConfig config = apply(JedisClientConfiguration.builder().build());
 		assertThat(config.getRedisProtocol()).isNull();
+		assertThat(config.isAutoNegotiateProtocol()).isFalse();
 
 		config = apply(JedisClientConfiguration.builder().protocol(RedisProtocol.RESP2).build());
 		assertThat(config.getRedisProtocol()).isNull();
+		assertThat(config.isAutoNegotiateProtocol()).isFalse();
 	}
 
 	@Test // GH-3511
@@ -456,10 +458,10 @@ class JedisConnectionFactoryUnitTests {
 		connectionFactory.setEarlyStartup(false);
 
 		connectionFactory.afterPropertiesSet();
-		connectionFactory.afterPropertiesSet();
+		assertThat(getJedisClientConfig(connectionFactory).getRedisProtocol()).isEqualTo(RedisProtocol.RESP3);
 
-		JedisClientConfig config = getJedisClientConfig(connectionFactory);
-		assertThat(config.getRedisProtocol()).isNull();
+		connectionFactory.afterPropertiesSet();
+		assertThat(getJedisClientConfig(connectionFactory).getRedisProtocol()).isNull();
 	}
 
 	@Test // GH-2866
