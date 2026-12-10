@@ -16,6 +16,7 @@
 package org.springframework.data.redis.support.collections;
 
 import static org.assertj.core.api.Assertions.*;
+import static org.assertj.core.api.Assumptions.*;
 
 import java.util.Arrays;
 import java.util.Collection;
@@ -29,6 +30,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.provider.MethodSource;
 
 import org.springframework.data.redis.ObjectFactory;
+import org.springframework.data.redis.RawObjectFactory;
 import org.springframework.data.redis.core.RedisCallback;
 import org.springframework.data.redis.core.RedisTemplate;
 
@@ -223,9 +225,12 @@ public abstract class AbstractRedisCollectionIntegrationTests<T> {
 		assertThat(collection).doesNotContain(t2, t3);
 	}
 
-	// @Test(expected = UnsupportedOperationException.class)
+	@Test
 	@SuppressWarnings("unchecked")
-	public void testRetainAll() {
+	void testRetainAll() {
+
+		assumeThat(factory).isNotInstanceOf(RawObjectFactory.class);
+
 		T t1 = getT();
 		T t2 = getT();
 		T t3 = getT();
