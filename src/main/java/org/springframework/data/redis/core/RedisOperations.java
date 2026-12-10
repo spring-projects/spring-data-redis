@@ -526,7 +526,9 @@ public interface RedisOperations<K, V> {
 	 *
 	 * @param key must not be {@literal null}.
 	 * @param value must not be {@literal null}.
-	 * @param expiration must not be {@literal null}.
+	 * @param expiration must not be {@literal null}. Expiration only supports
+	 *          {@link Expiration#getExpirationTimeInMilliseconds relative TTL} and not
+	 *          {@link Expiration#unixTimestamp(long, TimeUnit) unix timestamps}.
 	 * @param replace use {@literal true} to replace a potentially existing value instead of erroring.
 	 * @since 4.1
 	 * @see <a href="https://redis.io/commands/restore">Redis Documentation: RESTORE</a>

@@ -77,6 +77,7 @@ class LettuceReactiveClusterKeyCommands extends LettuceReactiveKeyCommands imple
 	}
 
 	@Override
+	@SuppressWarnings("NullAway")
 	public Flux<BooleanResponse<RenameCommand>> rename(Publisher<RenameCommand> commands) {
 
 		return connection.execute(cmd -> Flux.from(commands).concatMap(command -> {
@@ -100,6 +101,7 @@ class LettuceReactiveClusterKeyCommands extends LettuceReactiveKeyCommands imple
 	}
 
 	@Override
+	@SuppressWarnings("NullAway")
 	public Flux<BooleanResponse<RenameCommand>> renameNX(Publisher<RenameCommand> commands) {
 
 		return connection.execute(cmd -> Flux.from(commands).concatMap(command -> {
