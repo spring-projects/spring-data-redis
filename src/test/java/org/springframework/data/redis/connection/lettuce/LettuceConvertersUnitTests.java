@@ -18,13 +18,14 @@ package org.springframework.data.redis.connection.lettuce;
 import static org.assertj.core.api.Assertions.*;
 import static org.springframework.data.redis.connection.ClusterTestVariables.*;
 import static org.springframework.data.redis.connection.lettuce.LettuceCommandArgsComparator.*;
-import static org.springframework.test.util.ReflectionTestUtils.*;
 import static org.springframework.data.redis.test.util.IntRangeAssertions.*;
+import static org.springframework.test.util.ReflectionTestUtils.*;
 
 import io.lettuce.core.CompareCondition;
 import io.lettuce.core.CompositeArgument;
 import io.lettuce.core.GetExArgs;
 import io.lettuce.core.Limit;
+import io.lettuce.core.MigrateArgs;
 import io.lettuce.core.RedisCredentials;
 import io.lettuce.core.RedisURI;
 import io.lettuce.core.XAddArgs;
@@ -52,16 +53,17 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
+import org.springframework.data.redis.connection.BitFieldSubCommands;
+import org.springframework.data.redis.connection.BitFieldSubCommands.BitFieldGet;
+import org.springframework.data.redis.connection.BitFieldSubCommands.BitFieldType;
+import org.springframework.data.redis.connection.BitFieldSubCommands.Offset;
 import org.springframework.data.redis.connection.RedisClusterNode;
 import org.springframework.data.redis.connection.RedisClusterNode.Flag;
 import org.springframework.data.redis.connection.RedisClusterNode.LinkState;
 import org.springframework.data.redis.connection.RedisHashCommands;
 import org.springframework.data.redis.connection.RedisPassword;
 import org.springframework.data.redis.connection.RedisSentinelConfiguration;
-import org.springframework.data.redis.connection.BitFieldSubCommands;
-import org.springframework.data.redis.connection.BitFieldSubCommands.BitFieldGet;
-import org.springframework.data.redis.connection.BitFieldSubCommands.BitFieldType;
-import org.springframework.data.redis.connection.BitFieldSubCommands.Offset;
+import org.springframework.data.redis.connection.RedisServerCommands.MigrateOption;
 import org.springframework.data.redis.connection.RedisStreamCommands.StreamDeletionPolicy;
 import org.springframework.data.redis.connection.RedisStreamCommands.TrimOptions;
 import org.springframework.data.redis.connection.RedisStreamCommands.XAddOptions;
@@ -197,6 +199,16 @@ class LettuceConvertersUnitTests {
 
 		assertThatCommandArgument(LettuceConverters.toGetExArgs(Expiration.unixTimestamp(10, TimeUnit.MILLISECONDS)))
 				.isEqualTo(new GetExArgs().pxAt(10));
+	}
+
+	@Test // GH-3467
+	void convertsMigrateArgs() {
+
+		assertThatCommandArgument(LettuceConverters.toMigrateArgs("foo", MigrateOption.COPY))
+				.isEqualTo(MigrateArgs.Builder.key("foo").copy());
+		assertThatCommandArgument(LettuceConverters.toMigrateArgs("foo", MigrateOption.REPLACE))
+				.isEqualTo(MigrateArgs.Builder.key("foo").replace());
+		assertThatCommandArgument(LettuceConverters.toMigrateArgs("foo", null)).isEqualTo(MigrateArgs.Builder.key("foo"));
 	}
 
 	@Nested // GH-2218
