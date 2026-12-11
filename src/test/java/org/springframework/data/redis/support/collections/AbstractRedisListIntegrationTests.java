@@ -508,7 +508,7 @@ public abstract class AbstractRedisListIntegrationTests<T> extends AbstractRedis
 		assertThat(this.list).containsExactly(t1, t2, t3, t4, t5);
 	}
 
-	@Test
+	@Test // GH-3529
 	void testListIteratorRemoveAfterPreviousDoesNotSkipElements() {
 
 		T t1 = getT();
@@ -531,7 +531,7 @@ public abstract class AbstractRedisListIntegrationTests<T> extends AbstractRedis
 		assertThat(this.list).containsExactly(t1, t2, t4);
 	}
 
-	@Test
+	@Test // GH-3529
 	void testListIteratorRemoveAfterNextKeepsPosition() {
 
 		T t1 = getT();
@@ -853,7 +853,7 @@ public abstract class AbstractRedisListIntegrationTests<T> extends AbstractRedis
 		assertThat(reorderedList).containsExactly(elementOne, elementTwo, elementFour);
 	}
 
-	@Test
+	@Test // GH-3529
 	void testReversedIteratorRemoveWhileIterating() {
 
 		T t1 = getT();
