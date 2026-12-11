@@ -143,6 +143,25 @@ By default `RedisCache`, statistics are disabled.
 Use `RedisCacheManagerBuilder.enableStatistics()` to collect local _hits_ and _misses_ through  `RedisCache#getStatistics()`, returning a snapshot of the collected data.
 ====
 
+[[redis:support:cache-abstraction:async-writes]]
+== Asynchronous Writes
+
+If the `RedisConnectionFactory` also implements `ReactiveRedisConnectionFactory` (such as `LettuceConnectionFactory`), the default `RedisCacheWriter` does not wait for `put(…)`, `evict(…)`, and `clear(…)` to complete.
+A `@CachePut` or `@CacheEvict` method can return before Redis has applied the change, and a lookup right after it, even on the same thread, can still see the previous entry.
+Failures of these commands, for example while Redis is unavailable, are not reported to the caller or to the `CacheErrorHandler`.
+
+If your application needs to read its own cache writes or to see write failures, configure `immediateWrites()`:
+
+[source,java]
+----
+RedisCacheWriter cacheWriter = RedisCacheWriter.create(connectionFactory,
+    configurer -> configurer.immediateWrites());
+----
+
+With `immediateWrites()`, the calling thread blocks until Redis responds, so do not use it on event-loop threads.
+`Cache.evictIfPresent(…)` and `Cache.invalidate(…)`, which `@CacheEvict(beforeInvocation = true)` uses, always wait for completion.
+See also xref:upgrading.adoc#upgrading.3-to-4.cache[Upgrading: Redis Cache].
+
 [[redis:support:cache-abstraction:expiration]]
 == Redis Cache Expiration
 
