@@ -148,17 +148,20 @@ Use `RedisCacheManagerBuilder.enableStatistics()` to collect local _hits_ and _m
 
 If the `RedisConnectionFactory` also implements `ReactiveRedisConnectionFactory` (such as `LettuceConnectionFactory`), the default `RedisCacheWriter` does not wait for `put(…)`, `evict(…)`, and `clear(…)` to complete.
 A `@CachePut` or `@CacheEvict` method can return before Redis has applied the change, and a lookup right after it, even on the same thread, can still see the previous entry.
-Failures of these commands, for example while Redis is unavailable, are not reported to the caller or to the `CacheErrorHandler`.
+Failures that these commands report asynchronously, for example while Redis is unavailable, are not propagated to the caller or to the `CacheErrorHandler`.
 
-If your application needs to read its own cache writes or to see write failures, configure `immediateWrites()`:
+To make these operations wait for Redis, for example to read your own cache writes or to see write failures, configure `immediateWrites()`:
 
 [source,java]
 ----
 RedisCacheWriter cacheWriter = RedisCacheWriter.create(connectionFactory,
     configurer -> configurer.immediateWrites());
+
+RedisCacheManager cacheManager = RedisCacheManager.builder(cacheWriter).build();
 ----
 
 With `immediateWrites()`, the calling thread blocks until Redis responds, so do not use it on event-loop threads.
+A `transactionAware()` cache still defers its writes until the surrounding transaction commits.
 `Cache.evictIfPresent(…)` and `Cache.invalidate()`, which `@CacheEvict(beforeInvocation = true)` uses, always wait for completion.
 See also xref:upgrading.adoc#upgrading.3-to-4.cache[Upgrading: Redis Cache].
 
