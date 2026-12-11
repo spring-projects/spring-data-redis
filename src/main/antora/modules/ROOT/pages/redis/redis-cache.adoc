@@ -159,7 +159,7 @@ RedisCacheWriter cacheWriter = RedisCacheWriter.create(connectionFactory,
 ----
 
 With `immediateWrites()`, the calling thread blocks until Redis responds, so do not use it on event-loop threads.
-`Cache.evictIfPresent(…)` and `Cache.invalidate(…)`, which `@CacheEvict(beforeInvocation = true)` uses, always wait for completion.
+`Cache.evictIfPresent(…)` and `Cache.invalidate()`, which `@CacheEvict(beforeInvocation = true)` uses, always wait for completion.
 See also xref:upgrading.adoc#upgrading.3-to-4.cache[Upgrading: Redis Cache].
 
 [[redis:support:cache-abstraction:expiration]]
