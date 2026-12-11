@@ -19,6 +19,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -57,6 +58,7 @@ import org.springframework.util.CollectionUtils;
  * @author Christoph Strobl
  * @author Mark Paluch
  * @author Junghoon Ban
+ * @author Taha Farooqi
  * @since 1.7
  */
 class RedisQueryEngine extends QueryEngine<RedisKeyValueAdapter, RedisOperationChain, Comparator<?>> {
@@ -174,6 +176,21 @@ class RedisQueryEngine extends QueryEngine<RedisKeyValueAdapter, RedisOperationC
 			} else {
 				allKeys.addAll(connection.sInter(keys(keyspace + ":", sismember)));
 			}
+
+			if (criteria.getNear() != null) {
+
+				// AND-combined near criteria: retain only keys that also match the geo query. The limit applies to the
+				// intersected result, so GEORADIUS must not be limited here.
+				Set<ByteArrayWrapper> matching = new HashSet<>(allKeys.size());
+				allKeys.forEach(key -> matching.add(new ByteArrayWrapper(key)));
+
+				allKeys = new ArrayList<>();
+				for (byte[] key : findNearKeys(criteria.getNear(), 0, keyspace, connection)) {
+					if (matching.contains(new ByteArrayWrapper(key))) {
+						allKeys.add(key);
+					}
+				}
+			}
 		}
 
 		KeySelector keySelector = KeySelector.of(getRequiredAdapter().getConverter(), criteria.getOrSismember(),
@@ -185,19 +202,8 @@ class RedisQueryEngine extends QueryEngine<RedisKeyValueAdapter, RedisOperationC
 
 		allKeys.addAll(keySelector.keys());
 
-		if (criteria.getNear() != null) {
-
-			GeoRadiusCommandArgs limit = GeoRadiusCommandArgs.newGeoRadiusArgs();
-
-			if (rows > 0) {
-				limit = limit.limit(rows);
-			}
-
-			GeoResults<GeoLocation<byte[]>> x = connection.geoRadius(geoKey(keyspace + ":", criteria.getNear()),
-					new Circle(criteria.getNear().getPoint(), criteria.getNear().getDistance()), limit);
-			for (GeoResult<GeoLocation<byte[]>> y : x) {
-				allKeys.add(y.getContent().getName());
-			}
+		if (criteria.getNear() != null && criteria.getSismember().isEmpty()) {
+			allKeys.addAll(findNearKeys(criteria.getNear(), rows, keyspace, connection));
 		}
 
 		Set<ByteArrayWrapper> unique = new LinkedHashSet<>(allKeys.size());
@@ -253,6 +259,26 @@ class RedisQueryEngine extends QueryEngine<RedisKeyValueAdapter, RedisOperationC
 			keys[i] = ByteUtils.concat(fullPath, convertedValue);
 			i++;
 		}
+		return keys;
+	}
+
+	@SuppressWarnings("NullAway")
+	private List<byte[]> findNearKeys(NearPath near, int rows, String keyspace, RedisConnection connection) {
+
+		GeoRadiusCommandArgs limit = GeoRadiusCommandArgs.newGeoRadiusArgs();
+
+		if (rows > 0) {
+			limit = limit.limit(rows);
+		}
+
+		GeoResults<GeoLocation<byte[]>> results = connection.geoRadius(geoKey(keyspace + ":", near),
+				new Circle(near.getPoint(), near.getDistance()), limit);
+
+		List<byte[]> keys = new ArrayList<>();
+		for (GeoResult<GeoLocation<byte[]>> result : results) {
+			keys.add(result.getContent().getName());
+		}
+
 		return keys;
 	}
 
