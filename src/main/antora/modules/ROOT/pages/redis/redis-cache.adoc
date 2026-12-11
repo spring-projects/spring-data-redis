@@ -149,9 +149,9 @@ Use `RedisCacheManagerBuilder.enableStatistics()` to collect local _hits_ and _m
 By default, `RedisCache` performs write operations asynchronously if the configured `RedisConnectionFactory` implements `ReactiveRedisConnectionFactory`, as is the case with `LettuceConnectionFactory` concerning `put(…)`, `evict(…)`, and `clear(…)` methods.
 Such a method call returns before Redis has applied the change.
 As a consequence, a subsequent lookup may still see the previous entry, even when performed on the same thread.
-Note that failures (such as Redis being unavailable) are not propagated to the caller but rather reported asynchronously through `CacheErrorHandler`.
+Note that failures (such as Redis being unavailable) are neither propagated to the caller nor reported to the `CacheErrorHandler`.
 
-If your code need to wait for Redis to complete each write, configure the cache writer with `immediateWrites()`, as the following example shows:
+If your code needs to wait for Redis to complete each write or to see write failures, configure the cache writer with `immediateWrites()`, as the following example shows:
 
 [source,java]
 ----
