@@ -45,6 +45,7 @@ import org.springframework.data.redis.test.condition.EnabledOnCommand;
  * @author John Blum
  * @author Jialin Chen
  * @author JungKyun Ryu
+ * @author Minsu Kim
  */
 public abstract class AbstractRedisListIntegrationTests<T> extends AbstractRedisCollectionIntegrationTests<T> {
 
@@ -508,6 +509,50 @@ public abstract class AbstractRedisListIntegrationTests<T> extends AbstractRedis
 	}
 
 	@Test
+	void testListIteratorRemoveAfterPreviousDoesNotSkipElements() {
+
+		T t1 = getT();
+		T t2 = getT();
+		T t3 = getT();
+		T t4 = getT();
+
+		Collections.addAll(this.list, t1, t2, t3, t4);
+
+		ListIterator<T> listIterator = this.list.listIterator(4);
+
+		assertThat(listIterator.previous()).isEqualTo(t4);
+		assertThat(listIterator.previous()).isEqualTo(t3);
+
+		listIterator.remove();
+
+		assertThat(listIterator.nextIndex()).isEqualTo(2);
+		assertThat(listIterator.previous()).isEqualTo(t2);
+		assertThat(listIterator.previous()).isEqualTo(t1);
+		assertThat(this.list).containsExactly(t1, t2, t4);
+	}
+
+	@Test
+	void testListIteratorRemoveAfterNextKeepsPosition() {
+
+		T t1 = getT();
+		T t2 = getT();
+		T t3 = getT();
+
+		Collections.addAll(this.list, t1, t2, t3);
+
+		ListIterator<T> listIterator = this.list.listIterator();
+
+		assertThat(listIterator.next()).isEqualTo(t1);
+		assertThat(listIterator.next()).isEqualTo(t2);
+
+		listIterator.remove();
+
+		assertThat(listIterator.nextIndex()).isEqualTo(1);
+		assertThat(listIterator.next()).isEqualTo(t3);
+		assertThat(this.list).containsExactly(t1, t3);
+	}
+
+	@Test
 	void testDrainToCollectionWithMaxElements() {
 
 		T t1 = getT();
@@ -796,7 +841,6 @@ public abstract class AbstractRedisListIntegrationTests<T> extends AbstractRedis
 			assertThat(reversedListIterator.next()).isEqualTo(expectedList.get(++index));
 			if (index == 1) {
 				reversedListIterator.remove();
-				++index;
 			}
 		}
 
@@ -807,6 +851,34 @@ public abstract class AbstractRedisListIntegrationTests<T> extends AbstractRedis
 		assertThat(reorderedList).isEqualTo(this.list);
 		assertThat(reorderedList).hasSameSizeAs(reversedList);
 		assertThat(reorderedList).containsExactly(elementOne, elementTwo, elementFour);
+	}
+
+	@Test
+	void testReversedIteratorRemoveWhileIterating() {
+
+		T t1 = getT();
+		T t2 = getT();
+		T t3 = getT();
+		T t4 = getT();
+
+		Collections.addAll(this.list, t1, t2, t3, t4);
+
+		RedisList<T> reversedList = this.list.reversed();
+		Iterator<T> iterator = reversedList.iterator();
+
+		int count = 0;
+
+		while (iterator.hasNext()) {
+			iterator.next();
+			if (count++ < 3) {
+				iterator.remove();
+			}
+		}
+
+		assertThat(count).isEqualTo(4);
+
+		assertThat(reversedList).containsExactly(t1);
+		assertThat(this.list).containsExactly(t1);
 	}
 
 	@Test // GH-2602
