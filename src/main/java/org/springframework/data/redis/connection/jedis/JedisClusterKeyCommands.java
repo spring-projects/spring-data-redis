@@ -61,6 +61,7 @@ import org.springframework.util.ObjectUtils;
  * @author Yordan Tsintsov
  * @author Tihomir Mateev
  * @author Sohyeon An
+ * @author Lee Taeho
  * @since 2.0
  */
 @NullUnmarked
@@ -179,7 +180,7 @@ class JedisClusterKeyCommands extends JedisKeyCommands {
 		return connection.getClusterCommandExecutor()
 				.executeCommandOnSingleNode((JedisClusterCommandCallback<Cursor<byte[]>>) client -> {
 
-					return new ScanCursor<byte @NonNull []>(0, options) {
+					return new ScanCursor<byte @NonNull []>(options) {
 
 						@Override
 						protected ScanIteration<byte @NonNull []> doScan(@NonNull CursorId cursorId, @NonNull ScanOptions options) {
