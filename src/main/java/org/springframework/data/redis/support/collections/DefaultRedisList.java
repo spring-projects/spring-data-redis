@@ -46,6 +46,7 @@ import org.springframework.util.Assert;
  * @author Jinbeom Kim
  * @author Jialin Chen
  * @author JungKyun Ryu
+ * @author Minsu Kim
  */
 public class DefaultRedisList<E> extends AbstractRedisCollection<E> implements RedisList<E> {
 
@@ -669,9 +670,13 @@ public class DefaultRedisList<E> extends AbstractRedisCollection<E> implements R
 				throw new ConcurrentModificationException();
 			}
 
+			// after next() the removed element precedes the cursor, after previous() the cursor stays in place
+			if (this.lastReturnedElementIndex < this.cursor) {
+				this.cursor--;
+			}
+
 			this.lastReturnedElementIndex = -1;
 			this.lastReturnedElement = null;
-			this.cursor--;
 		}
 	}
 
