@@ -222,6 +222,9 @@ public class RedisTemplate<K, V> extends RedisAccessor implements RedisOperation
 	/**
 	 * Sets whether this template participates in ongoing transactions using {@literal MULTI...EXEC|DISCARD} to keep track
 	 * of operations.
+	 * <p>
+	 * Required to join transactions managed by {@link RedisTransactionManager}. Templates without transaction support
+	 * run their commands immediately, even inside such a transaction.
 	 *
 	 * @param enableTransactionSupport {@literal true} to start or join Redis transactions; {@literal false} to only join
 	 *          existing Redis transactions.
@@ -255,6 +258,7 @@ public class RedisTemplate<K, V> extends RedisAccessor implements RedisOperation
 	 * @since 4.3
 	 * @see RedisConnectionUtils#getConnection(RedisConnectionFactory, TransactionSupport)
 	 * @see TransactionSynchronizationManager#isActualTransactionActive()
+	 * @see RedisTransactionManager
 	 */
 	public void setTransactionSupport(TransactionSupport transactionSupport) {
 
