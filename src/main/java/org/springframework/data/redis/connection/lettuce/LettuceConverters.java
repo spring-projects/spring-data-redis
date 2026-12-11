@@ -18,6 +18,7 @@ package org.springframework.data.redis.connection.lettuce;
 import static org.springframework.data.redis.connection.RedisGeoCommands.*;
 import static org.springframework.data.redis.domain.geo.GeoReference.*;
 
+import io.lettuce.core.*;
 import io.lettuce.core.CompareCondition;
 import io.lettuce.core.cluster.models.partitions.Partitions;
 import io.lettuce.core.cluster.models.partitions.RedisClusterNode.NodeFlag;
@@ -46,6 +47,7 @@ import org.springframework.data.redis.connection.BitFieldSubCommands.BitFieldGet
 import org.springframework.data.redis.connection.BitFieldSubCommands.BitFieldIncrBy;
 import org.springframework.data.redis.connection.BitFieldSubCommands.BitFieldSet;
 import org.springframework.data.redis.connection.BitFieldSubCommands.BitFieldSubCommand;
+import org.springframework.data.redis.connection.Limit;
 import org.springframework.data.redis.connection.RedisClusterNode.Flag;
 import org.springframework.data.redis.connection.RedisClusterNode.LinkState;
 import org.springframework.data.redis.connection.RedisClusterNode.SlotRange;
