@@ -812,7 +812,7 @@ public abstract class AbstractRedisListIntegrationTests<T> extends AbstractRedis
 		assertThat(reversedList).containsExactly(t1);
 	}
 
-	@Test // // GH-2602
+	@Test // GH-2602, GH-3529
 	public void testReversedListIterator() {
 
 		T elementOne = getT();
@@ -870,15 +870,14 @@ public abstract class AbstractRedisListIntegrationTests<T> extends AbstractRedis
 
 		while (iterator.hasNext()) {
 			iterator.next();
-			if (count++ < 3) {
-				iterator.remove();
-			}
+			iterator.remove();
+			count++;
 		}
 
 		assertThat(count).isEqualTo(4);
 
-		assertThat(reversedList).containsExactly(t1);
-		assertThat(this.list).containsExactly(t1);
+		assertThat(reversedList).isEmpty();
+		assertThat(this.list).isEmpty();
 	}
 
 	@Test // GH-2602
