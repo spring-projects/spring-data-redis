@@ -18,6 +18,7 @@ package org.springframework.data.redis.connection.lettuce;
 import io.lettuce.core.pubsub.api.reactive.RedisPubSubReactiveCommands;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
+import reactor.core.publisher.SignalType;
 
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
@@ -40,6 +41,7 @@ import org.springframework.util.Assert;
 /**
  * @author Mark Paluch
  * @author Christoph Strobl
+ * @author Daeryeon Choi
  * @since 2.1
  */
 class LettuceReactivePubSubCommands implements ReactivePubSubCommands {
@@ -90,15 +92,9 @@ class LettuceReactivePubSubCommands implements ReactivePubSubCommands {
 
 	public Mono<Void> unsubscribe(ByteBuffer... channels) {
 
-		Assert.notNull(patterns, "Patterns must not be null");
+		Assert.notNull(channels, "Channels must not be null");
 
-		ByteBuffer[] actualUnsubscribe = Target.trackUnsubscriptions(channels, this.channels);
-
-		if (actualUnsubscribe.length == 0 && channels.length != 0) {
-			return Mono.empty();
-		}
-
-		return doWithPubSub(commands -> commands.unsubscribe(actualUnsubscribe));
+		return doUnsubscribe(channels, this.channels, RedisPubSubReactiveCommands::unsubscribe);
 	}
 
 	@Override
@@ -115,19 +111,43 @@ class LettuceReactivePubSubCommands implements ReactivePubSubCommands {
 
 		Assert.notNull(patterns, "Patterns must not be null");
 
-		ByteBuffer[] actualUnsubscribe = Target.trackUnsubscriptions(patterns, this.patterns);
+		return doUnsubscribe(patterns, this.patterns, RedisPubSubReactiveCommands::punsubscribe);
+	}
 
-		if (actualUnsubscribe.length == 0 && patterns.length != 0) {
-			return Mono.empty();
-		}
+	private Mono<Void> doUnsubscribe(ByteBuffer[] targets, Map<ByteArrayWrapper, Target> targetMap,
+			BiFunction<RedisPubSubReactiveCommands<ByteBuffer, ByteBuffer>, ByteBuffer[], Mono<Void>> unsubscribeFunction) {
 
-		return doWithPubSub(commands -> commands.punsubscribe(actualUnsubscribe));
+		return Mono.defer(() -> {
+
+			UnsubscribeTargets result = Target.trackUnsubscriptions(targets, targetMap);
+
+			if (result.toUnsubscribe().length == 0 && targets.length != 0) {
+				return Mono.empty();
+			}
+
+			try {
+				return doWithPubSub(commands -> unsubscribeFunction.apply(commands, result.toUnsubscribe()))
+						.doFinally(signalType -> {
+							if (signalType != SignalType.ON_COMPLETE && result.decremented().length > 0) {
+								Target.trackSubscriptions(result.decremented(), targetMap);
+							}
+						});
+			} catch (RuntimeException | Error ex) {
+				if (result.decremented().length > 0) {
+					Target.trackSubscriptions(result.decremented(), targetMap);
+				}
+				throw ex;
+			}
+		});
 	}
 
 	private <T> Mono<T> doWithPubSub(Function<RedisPubSubReactiveCommands<ByteBuffer, ByteBuffer>, Mono<T>> function) {
 
 		return connection.getPubSubConnection().flatMap(pubSubConnection -> function.apply(pubSubConnection.reactive()))
 				.onErrorMap(connection.translateException());
+	}
+
+	record UnsubscribeTargets(ByteBuffer[] toUnsubscribe, ByteBuffer[] decremented) {
 	}
 
 	static class Target {
@@ -155,13 +175,43 @@ class LettuceReactivePubSubCommands implements ReactivePubSubCommands {
 
 		/**
 		 * Record the un-subscriptions to {@code targets} and store these in {@code targetMap}. Returns the targets to
-		 * actually unsubscribe from if there are no subscribers to a particular target.
+		 * actually unsubscribe from if there are no subscribers to a particular target, along with all targets whose
+		 * subscriber count was decremented.
 		 *
 		 * @param targets
 		 * @param targetMap
 		 */
-		public static ByteBuffer[] trackUnsubscriptions(ByteBuffer[] targets, Map<ByteArrayWrapper, Target> targetMap) {
-			return doWithTargets(targets, targetMap, Target::deallocate);
+		public static UnsubscribeTargets trackUnsubscriptions(ByteBuffer[] targets,
+				Map<ByteArrayWrapper, Target> targetMap) {
+
+			List<ByteBuffer> toUnsubscribe = new ArrayList<>(targets.length);
+			List<ByteBuffer> decremented = new ArrayList<>(targets.length);
+
+			synchronized (targetMap) {
+				for (ByteBuffer target : targets) {
+
+					byte[] raw = ByteUtils.getBytes(target);
+					ByteArrayWrapper wrapper = new ByteArrayWrapper(raw);
+					Target targetToUse = targetMap.get(wrapper);
+
+					if (targetToUse == null) {
+						continue;
+					}
+
+					long remaining = targetToUse.decrement();
+
+					if (remaining >= 0) {
+						decremented.add(ByteBuffer.wrap(raw));
+						if (remaining == 0) {
+							targetMap.remove(wrapper);
+							toUnsubscribe.add(target);
+						}
+					}
+				}
+			}
+
+			return new UnsubscribeTargets(toUnsubscribe.toArray(new ByteBuffer[0]),
+					decremented.toArray(new ByteBuffer[0]));
 		}
 
 		static ByteBuffer[] doWithTargets(ByteBuffer[] targets, Map<ByteArrayWrapper, Target> targetMap,
@@ -184,17 +234,18 @@ class LettuceReactivePubSubCommands implements ReactivePubSubCommands {
 			return SUBSCRIBERS.incrementAndGet(this) == 1;
 		}
 
-		boolean decrement() {
+		long decrement() {
 
-			long l = SUBSCRIBERS.get(this);
+			long current = SUBSCRIBERS.get(this);
 
-			if (l > 0) {
-				if (SUBSCRIBERS.compareAndSet(this, l, l - 1)) {
-					return l == 1; // return true if this was the last subscriber
+			while (current > 0) {
+				if (SUBSCRIBERS.compareAndSet(this, current, current - 1)) {
+					return current - 1;
 				}
+				current = SUBSCRIBERS.get(this);
 			}
 
-			return false;
+			return -1;
 		}
 
 		static boolean allocate(ByteBuffer buffer, Map<ByteArrayWrapper, Target> targets) {
@@ -210,25 +261,6 @@ class LettuceReactivePubSubCommands implements ReactivePubSubCommands {
 			}
 
 			return targetToUse.increment();
-		}
-
-		static boolean deallocate(ByteBuffer buffer, Map<ByteArrayWrapper, Target> targets) {
-
-			byte[] raw = ByteUtils.getBytes(buffer);
-
-			ByteArrayWrapper wrapper = new ByteArrayWrapper(raw);
-			Target targetToUse = targets.get(wrapper);
-
-			if (targetToUse == null) {
-				return false;
-			}
-
-			if (targetToUse.decrement()) {
-				targets.remove(wrapper);
-				return true;
-			}
-
-			return false;
 		}
 
 		@Override

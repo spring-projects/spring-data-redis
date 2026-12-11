@@ -43,6 +43,7 @@ import org.springframework.util.ObjectUtils;
  *
  * @author Mark Paluch
  * @author Christoph Strobl
+ * @author Daeryeon Choi
  * @since 2.1
  */
 class LettuceReactiveSubscription implements ReactiveSubscription {
@@ -91,7 +92,7 @@ class LettuceReactiveSubscription implements ReactiveSubscription {
 
 	@Override
 	public Mono<Void> unsubscribe() {
-		return unsubscribe(channelState.getTargets().toArray(new ByteBuffer[0]));
+		return Mono.defer(() -> unsubscribe(channelState.getTargets().toArray(new ByteBuffer[0])));
 	}
 
 	@Override
@@ -105,7 +106,7 @@ class LettuceReactiveSubscription implements ReactiveSubscription {
 
 	@Override
 	public Mono<Void> pUnsubscribe() {
-		return pUnsubscribe(patternState.getTargets().toArray(new ByteBuffer[0]));
+		return Mono.defer(() -> pUnsubscribe(patternState.getTargets().toArray(new ByteBuffer[0])));
 	}
 
 	@Override
