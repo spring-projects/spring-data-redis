@@ -21,7 +21,6 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 import java.nio.ByteBuffer;
-import java.time.temporal.ChronoUnit;
 import java.util.Arrays;
 import java.util.concurrent.TimeUnit;
 
@@ -46,6 +45,7 @@ import org.springframework.util.ObjectUtils;
  * @author Mark Paluch
  * @author Michele Mancioppi
  * @author dengliming
+ * @author Minsuk Kim
  * @since 2.0
  */
 class LettuceReactiveListCommands implements ReactiveListCommands {
@@ -295,7 +295,7 @@ class LettuceReactiveListCommands implements ReactiveListCommands {
 			Assert.notNull(command.getKeys(), "Keys must not be null");
 			Assert.notNull(command.getDirection(), "Direction must not be null");
 
-			long timeout = command.getTimeout().get(ChronoUnit.SECONDS);
+			long timeout = TimeoutUtils.toSeconds(command.getTimeout());
 
 			Mono<PopResult> mappedMono = (ObjectUtils.nullSafeEquals(Direction.RIGHT, command.getDirection())
 					? cmd.brpop(timeout, command.getKeys().toArray(ByteBuffer[]::new))
@@ -328,7 +328,7 @@ class LettuceReactiveListCommands implements ReactiveListCommands {
 			Assert.notNull(command.getDestination(), "Destination key must not be null");
 			Assert.notNull(command.getTimeout(), "Timeout must not be null");
 
-			return cmd.brpoplpush(command.getTimeout().get(ChronoUnit.SECONDS), command.getKey(), command.getDestination())
+			return cmd.brpoplpush(TimeoutUtils.toSeconds(command.getTimeout()), command.getKey(), command.getDestination())
 
 					.map(value -> new ByteBufferResponse<>(command, value));
 		}));

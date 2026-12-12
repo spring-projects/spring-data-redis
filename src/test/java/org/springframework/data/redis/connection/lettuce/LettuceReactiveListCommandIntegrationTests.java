@@ -47,6 +47,7 @@ import org.springframework.data.redis.test.condition.EnabledOnCommand;
  * @author Mark Paluch
  * @author Michele Mancioppi
  * @author dengliming
+ * @author Minsuk Kim
  */
 @ParameterizedClass
 public class LettuceReactiveListCommandIntegrationTests extends LettuceReactiveCommandsTestSupport {
@@ -351,6 +352,33 @@ public class LettuceReactiveListCommandIntegrationTests extends LettuceReactiveC
 		assertThat(result).isEqualTo(VALUE_3_BBUFFER);
 		assertThat(nativeCommands.llen(KEY_2)).isEqualTo(2L);
 		assertThat(nativeCommands.lindex(KEY_2, 0)).isEqualTo(VALUE_3);
+	}
+
+	@Test // GH-3534
+	void blPopWithSubSecondTimeoutShouldNotBlockIndefinitely() {
+
+		connection.listCommands().blPop(Arrays.asList(KEY_1_BBUFFER), Duration.ofMillis(500)) //
+				.as(StepVerifier::create) //
+				.expectComplete() //
+				.verify(Duration.ofSeconds(5));
+	}
+
+	@Test // GH-3534
+	void brPopWithSubSecondTimeoutShouldNotBlockIndefinitely() {
+
+		connection.listCommands().brPop(Arrays.asList(KEY_1_BBUFFER), Duration.ofMillis(500)) //
+				.as(StepVerifier::create) //
+				.expectComplete() //
+				.verify(Duration.ofSeconds(5));
+	}
+
+	@Test // GH-3534
+	void bRPopLPushWithSubSecondTimeoutShouldNotBlockIndefinitely() {
+
+		connection.listCommands().bRPopLPush(SAME_SLOT_KEY_1_BBUFFER, SAME_SLOT_KEY_2_BBUFFER, Duration.ofMillis(500)) //
+				.as(StepVerifier::create) //
+				.expectComplete() //
+				.verify(Duration.ofSeconds(5));
 	}
 
 	@Test // DATAREDIS-1196
