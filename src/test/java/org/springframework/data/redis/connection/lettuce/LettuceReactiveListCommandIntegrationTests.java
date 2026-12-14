@@ -47,6 +47,7 @@ import org.springframework.data.redis.test.condition.EnabledOnCommand;
  * @author Mark Paluch
  * @author Michele Mancioppi
  * @author dengliming
+ * @author wangentong
  */
 @ParameterizedClass
 public class LettuceReactiveListCommandIntegrationTests extends LettuceReactiveCommandsTestSupport {
@@ -351,6 +352,35 @@ public class LettuceReactiveListCommandIntegrationTests extends LettuceReactiveC
 		assertThat(result).isEqualTo(VALUE_3_BBUFFER);
 		assertThat(nativeCommands.llen(KEY_2)).isEqualTo(2L);
 		assertThat(nativeCommands.lindex(KEY_2, 0)).isEqualTo(VALUE_3);
+	}
+
+	@Test // GH-3534
+	void blPopShouldTimeOutWithSubSecondTimeout() {
+
+		PopResult result = connection.listCommands()
+				.blPop(Arrays.asList(KEY_1_BBUFFER), Duration.ofMillis(500)).block(Duration.ofSeconds(5));
+
+		assertThat(result).isNull();
+	}
+
+	@Test // GH-3534
+	void brPopShouldTimeOutWithSubSecondTimeout() {
+
+		PopResult result = connection.listCommands()
+				.brPop(Arrays.asList(KEY_1_BBUFFER), Duration.ofMillis(500)).block(Duration.ofSeconds(5));
+
+		assertThat(result).isNull();
+	}
+
+	@Test // GH-3534
+	void brPopLPushShouldTimeOutWithSubSecondTimeout() {
+
+		assumeThat(connectionProvider).isInstanceOf(StandaloneConnectionProvider.class);
+
+		ByteBuffer result = connection.listCommands()
+				.bRPopLPush(KEY_1_BBUFFER, KEY_2_BBUFFER, Duration.ofMillis(500)).block(Duration.ofSeconds(5));
+
+		assertThat(result).isNull();
 	}
 
 	@Test // DATAREDIS-1196
