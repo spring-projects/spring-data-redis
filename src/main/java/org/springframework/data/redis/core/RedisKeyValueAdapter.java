@@ -228,7 +228,11 @@ public class RedisKeyValueAdapter extends AbstractKeyValueAdapter
 			byte[] key = toBytes(rdo.getId());
 			byte[] objectKey = createKey(rdo.getKeyspace(), rdo.getId());
 
-			boolean isNew = connection.del(objectKey) == 0;
+			// Within MULTI (or a pipeline) DEL is only queued and its result is not available yet (null).
+			// Treat that case as new: adding the key to the keyspace set and creating indexes are
+			// idempotent, whereas removing existing indexes would require reading them back first.
+			Long deleted = connection.del(objectKey);
+			boolean isNew = deleted == null || deleted == 0;
 
 			connection.hMSet(objectKey, rdo.getBucket().rawMap());
 
