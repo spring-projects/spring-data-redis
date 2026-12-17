@@ -56,6 +56,7 @@ import org.springframework.util.Assert;
  * @author John Blum
  * @author Tihomir Mateev
  * @author Tiefang Hu
+ * @author WooSeung Kim
  * @since 2.0
  */
 @NullUnmarked
@@ -91,10 +92,8 @@ class JedisZSetCommands implements RedisZSetCommands {
 		Assert.notNull(key, "Key must not be null");
 		Assert.notNull(tuples, "Tuples must not be null");
 
-		Long count = connection.invoke().just(JedisBinaryCommands::zadd, PipelineBinaryCommands::zadd, key,
+		return connection.invoke().just(JedisBinaryCommands::zadd, PipelineBinaryCommands::zadd, key,
 				JedisConverters.toTupleMap(tuples), JedisConverters.toZAddParams(args));
-
-		return count != null ? count : 0L;
 	}
 
 	@Override
