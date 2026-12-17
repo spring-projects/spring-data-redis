@@ -146,6 +146,21 @@ class RedisKeyValueAdapterUnitTests {
 		verify(redisConnectionMock, never()).sRem(Mockito.any(byte[].class), (byte[][]) any());
 	}
 
+	@Test // GH-3537
+	void putShouldNotFailWhenDeleteResultIsUnavailableWithinTransaction() {
+
+		RedisData rd = new RedisData(Bucket.newBucketFromStringMap(Collections.singletonMap("_id", "1")));
+		rd.addIndexedData(new SimpleIndexedPropertyValue("persons", "firstname", "rand"));
+
+		// Within MULTI (or a pipeline) the DEL command is only queued, so its result is null.
+		when(redisConnectionMock.del((byte[][]) any())).thenReturn(null);
+
+		adapter.put("1", rd, "persons");
+
+		verify(redisConnectionMock, times(1)).hMSet(any(byte[].class), anyMap());
+		verify(redisConnectionMock, atLeastOnce()).sAdd(any(byte[].class), (byte[][]) any());
+	}
+
 	@Test // DATAREDIS-491
 	void shouldInitKeyExpirationListenerOnStartup() throws Exception {
 
