@@ -45,6 +45,7 @@ import org.springframework.data.redis.test.condition.EnabledOnCommand;
  * @author Christoph Strobl
  * @author Mark Paluch
  * @author Michele Mancioppi
+ * @author Sunmok You
  */
 @ParameterizedClass
 public class LettuceReactiveZSetCommandsIntegrationTests extends LettuceReactiveCommandsTestSupport {
@@ -178,6 +179,49 @@ public class LettuceReactiveZSetCommandsIntegrationTests extends LettuceReactive
 
 				.as(StepVerifier::create) //
 				.expectNext(7) //
+				.verifyComplete();
+	}
+
+	@Test // GH-3547
+	void zAddIncrShouldConsiderAbsentPresentFlags() {
+
+		nativeCommands.zadd(KEY_1, 3.5D, VALUE_1);
+
+		zAdd(KEY_1_BBUFFER, Tuple.of(VALUE_1_BYTES, 5D), it -> it.nx().incr()) //
+				.as(StepVerifier::create) //
+				.verifyComplete();
+
+		zAdd(KEY_1_BBUFFER, Tuple.of(VALUE_2_BYTES, 5D), it -> it.xx().incr()) //
+				.as(StepVerifier::create) //
+				.verifyComplete();
+
+		assertThat(nativeCommands.zscore(KEY_1, VALUE_1)).isEqualTo(3.5D);
+		assertThat(nativeCommands.zscore(KEY_1, VALUE_2)).isNull();
+
+		zAdd(KEY_1_BBUFFER, Tuple.of(VALUE_1_BYTES, 1D), it -> it.xx().incr()).map(Number::doubleValue) //
+				.as(StepVerifier::create) //
+				.expectNext(4.5D) //
+				.verifyComplete();
+	}
+
+	@Test // GH-3547
+	void zAddIncrShouldConsiderGreaterLessThanFlags() {
+
+		nativeCommands.zadd(KEY_1, 3.5D, VALUE_1);
+
+		zAdd(KEY_1_BBUFFER, Tuple.of(VALUE_1_BYTES, -1D), it -> it.gt().incr()) //
+				.as(StepVerifier::create) //
+				.verifyComplete();
+
+		zAdd(KEY_1_BBUFFER, Tuple.of(VALUE_1_BYTES, 1D), it -> it.lt().incr()) //
+				.as(StepVerifier::create) //
+				.verifyComplete();
+
+		assertThat(nativeCommands.zscore(KEY_1, VALUE_1)).isEqualTo(3.5D);
+
+		zAdd(KEY_1_BBUFFER, Tuple.of(VALUE_1_BYTES, 1D), it -> it.gt().incr()).map(Number::doubleValue) //
+				.as(StepVerifier::create) //
+				.expectNext(4.5D) //
 				.verifyComplete();
 	}
 

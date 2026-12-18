@@ -55,6 +55,7 @@ import org.springframework.util.ObjectUtils;
  * @author Michele Mancioppi
  * @author Andrey Shlykov
  * @author John Blum
+ * @author Sunmok You
  * @since 2.0
  */
 class LettuceReactiveZSetCommands implements ReactiveZSetCommands {
@@ -84,18 +85,6 @@ class LettuceReactiveZSetCommands implements ReactiveZSetCommands {
 
 			ZAddArgs args = null;
 
-			if (command.isIncr()) {
-
-				if (command.getTuples().size() > 1) {
-					throw new IllegalArgumentException("ZADD INCR must not contain more than one tuple");
-				}
-
-				Tuple tuple = command.getTuples().iterator().next();
-
-				return reactiveCommands.zaddincr(command.getKey(), tuple.getScore(), ByteBuffer.wrap(tuple.getValue()))
-						.map(value -> new NumericResponse<>(command, value));
-			}
-
 			if (command.isReturnTotalChanged()) {
 				args = ZAddArgs.Builder.ch();
 			}
@@ -110,6 +99,21 @@ class LettuceReactiveZSetCommands implements ReactiveZSetCommands {
 				args = args == null ? ZAddArgs.Builder.gt() : args.gt();
 			} else if (command.isLt()) {
 				args = args == null ? ZAddArgs.Builder.lt() : args.lt();
+			}
+
+			if (command.isIncr()) {
+
+				if (command.getTuples().size() > 1) {
+					throw new IllegalArgumentException("ZADD INCR must not contain more than one tuple");
+				}
+
+				Tuple tuple = command.getTuples().iterator().next();
+				ByteBuffer member = ByteBuffer.wrap(tuple.getValue());
+
+				Mono<Double> result = args == null ? reactiveCommands.zaddincr(command.getKey(), tuple.getScore(), member)
+						: reactiveCommands.zaddincr(command.getKey(), args, tuple.getScore(), member);
+
+				return result.map(value -> new NumericResponse<>(command, value));
 			}
 
 			ScoredValue<ByteBuffer>[] values = (ScoredValue<ByteBuffer>[]) command.getTuples().stream()
