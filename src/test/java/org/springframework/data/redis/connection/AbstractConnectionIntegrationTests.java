@@ -127,6 +127,7 @@ import org.springframework.util.ObjectUtils;
  * @author Jeonggyu Choi
  * @author Viktoriya Kutsarova
  * @author Yordan Tsintsov
+ * @author Sunmok You
  */
 public abstract class AbstractConnectionIntegrationTests {
 
@@ -352,6 +353,22 @@ public abstract class AbstractConnectionIntegrationTests {
 			connection.eval("return {1,2", ReturnType.MULTI, 1, "foo", "bar");
 			getResults();
 		});
+	}
+
+	@Test // GH-3545
+	void evalShouldFailWhenArrayReplyContainsError() {
+		assertThatExceptionOfType(DataAccessException.class).isThrownBy(() -> {
+			actual.add(connection.eval("return { 1, redis.error_reply('boom') }", ReturnType.MULTI, 0));
+			getResults();
+		}).havingRootCause().withMessageContaining("boom");
+	}
+
+	@Test // GH-3545
+	void evalShouldFailWhenNestedArrayReplyContainsError() {
+		assertThatExceptionOfType(DataAccessException.class).isThrownBy(() -> {
+			actual.add(connection.eval("return { 1, { 2, redis.error_reply('boom') } }", ReturnType.MULTI, 0));
+			getResults();
+		}).havingRootCause().withMessageContaining("boom");
 	}
 
 	@SuppressWarnings("unchecked")
