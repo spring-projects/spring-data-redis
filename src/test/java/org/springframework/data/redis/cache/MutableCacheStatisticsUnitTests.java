@@ -58,6 +58,25 @@ class MutableCacheStatisticsUnitTests {
 		assertThat(statistics.getMisses()).isOne();
 	}
 
+	@Test // GH-3543
+	void pendingShouldNeverBeNegative() {
+
+		// Simulate the non-atomic counter reads under concurrency, where a
+		// hit/miss is observed before its corresponding get.
+		statistics.incHits();
+		statistics.incMisses();
+
+		assertThat(statistics.getPending()).isZero();
+		assertThat(statistics.captureSnapshot().getPending()).isZero();
+
+		statistics.incGets();
+		statistics.incGets();
+		statistics.incGets();
+
+		assertThat(statistics.getPending()).isOne();
+		assertThat(statistics.captureSnapshot().getPending()).isOne();
+	}
+
 	@Test // DATAREDIS-1082
 	void shouldReportPuts() {
 
