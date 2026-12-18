@@ -161,7 +161,9 @@ class MutableCacheStatistics implements CacheStatistics {
 			misses = statistics.getMisses();
 			puts = statistics.getPuts();
 			deletes = statistics.getDeletes();
-			pending = gets - (hits + misses);
+			// See CacheStatistics.getPending(): the counters above are not
+			// read atomically and may transiently imply a negative pending count.
+			pending = Math.max(0, gets - (hits + misses));
 
 			lockWaitTimeNS = statistics.getLockWaitDuration(TimeUnit.NANOSECONDS);
 

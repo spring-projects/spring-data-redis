@@ -59,7 +59,9 @@ public interface CacheStatistics {
 	 *         {@link #getMisses() miss}).
 	 */
 	default long getPending() {
-		return getGets() - (getHits() + getMisses());
+		// Counters are read non-atomically, so a concurrent hit/miss can be
+		// observed before its corresponding get. Pending must never be negative.
+		return Math.max(0, getGets() - (getHits() + getMisses()));
 	}
 
 	/**
