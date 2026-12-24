@@ -47,6 +47,7 @@ import org.springframework.data.redis.core.types.Expiration;
  * @see Properties
  * @see org.springframework.core.io.support.PropertiesLoaderSupport
  * @author Costin Leau
+ * @author Dongyeon Min
  */
 public class RedisProperties extends Properties implements RedisMap<Object, Object> {
 
@@ -102,6 +103,18 @@ public class RedisProperties extends Properties implements RedisMap<Object, Obje
 	@Override
 	public synchronized Object get(Object key) {
 		return delegate.get(key);
+	}
+
+	@Override
+	public @Nullable String getProperty(String key) {
+
+		Object value = get(key);
+
+		if (value instanceof String string) {
+			return string;
+		}
+
+		return defaults != null ? defaults.getProperty(key) : null;
 	}
 
 	@Override
