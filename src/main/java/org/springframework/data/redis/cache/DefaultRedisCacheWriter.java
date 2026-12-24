@@ -68,6 +68,7 @@ import org.springframework.util.StringUtils;
  * @author John Blum
  * @author ChanYoung Joung
  * @author Youngsuk Kim
+ * @author Mohit Gupta
  * @since 2.0
  */
 class DefaultRedisCacheWriter implements RedisCacheWriter {
@@ -266,15 +267,23 @@ class DefaultRedisCacheWriter implements RedisCacheWriter {
 	@Override
 	public byte[] get(String name, byte[] key, Supplier<byte[]> valueLoader, @Nullable Duration ttl,
 			boolean timeToIdleEnabled) {
+		return get(name, key, valueLoader, timeToIdleEnabled ? ttl : null, () -> ttl);
+	}
+
+	@Override
+	public byte[] get(String name, byte[] key, Supplier<byte[]> valueLoader, @Nullable Duration readTtl,
+			Supplier<@Nullable Duration> writeTtl) {
 
 		Assert.notNull(name, "Name must not be null");
 		Assert.notNull(key, "Key must not be null");
+		Assert.notNull(valueLoader, "ValueLoader must not be null");
+		Assert.notNull(writeTtl, "Write TTL supplier must not be null");
 
-		boolean withTtl = hasExpiration(ttl);
+		boolean withReadTtl = hasExpiration(readTtl);
 
 		// double-checked locking optimization
 		if (isLockingCacheWriter()) {
-			byte[] bytes = get(name, key, timeToIdleEnabled && withTtl ? ttl : null);
+			byte[] bytes = get(name, key, withReadTtl ? readTtl : null);
 			if (bytes != null) {
 				return bytes;
 			}
@@ -288,14 +297,14 @@ class DefaultRedisCacheWriter implements RedisCacheWriter {
 
 			try {
 
-				byte[] result = doGet(connection, name, key, timeToIdleEnabled && withTtl ? ttl : null);
+				byte[] result = doGet(connection, name, key, withReadTtl ? readTtl : null);
 
 				if (result != null) {
 					return result;
 				}
 
 				byte[] value = valueLoader.get();
-				doPut(connection, name, key, value, ttl);
+				doPut(connection, name, key, value, writeTtl.get());
 				return value;
 			} finally {
 				if (isLockingCacheWriter()) {

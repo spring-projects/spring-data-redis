@@ -63,6 +63,7 @@ import org.springframework.data.redis.test.condition.RedisDriver;
  * @author Jos Roseboom
  * @author John Blum
  * @author Jens Schauder
+ * @author Mohit Gupta
  */
 @ParameterizedClass
 @MethodSource("testParams")
@@ -277,6 +278,19 @@ public class RedisCacheTests {
 
 		assertThat(result).isEqualTo(sample);
 		assertThat(counter).hasValue(1);
+	}
+
+	@Test // GH-3549
+	void getWithValueLoaderComputesTtlFromLoadedValue() {
+
+		RedisCache cacheWithDynamicTtl = new RedisCache("cache", usingRedisCacheWriter(),
+				usingRedisCacheConfiguration(
+						config -> config.entryTtl((k, v) -> v == null ? Duration.ofMinutes(1) : Duration.ofHours(1))));
+
+		assertThat(cacheWithDynamicTtl.get(key, () -> sample)).isEqualTo(sample);
+
+		doWithConnection(connection -> assertThat(connection.keyCommands().ttl(binaryCacheKey)).isGreaterThan(60L)
+				.isLessThanOrEqualTo(3600L));
 	}
 
 	@Test // DATAREDIS-481
