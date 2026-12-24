@@ -25,6 +25,7 @@ import java.util.Map.Entry;
 import java.util.StringJoiner;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 
 import org.jspecify.annotations.Nullable;
@@ -52,6 +53,7 @@ import org.springframework.util.ReflectionUtils;
  * @author Piotr Mionskowski
  * @author Jos Roseboom
  * @author John Blum
+ * @author Mohit Gupta
  * @since 2.0
  */
 @SuppressWarnings("unused")
@@ -150,9 +152,14 @@ public class RedisCache extends AbstractValueAdaptingCache {
 	public <T> @Nullable T get(Object key, Callable<T> valueLoader) {
 
 		byte[] binaryKey = createAndConvertCacheKey(key);
-		byte[] binaryValue = getCacheWriter().get(getName(), binaryKey,
-				() -> serializeCacheValue(toStoreValue(loadCacheValue(key, valueLoader))), getTimeToLive(key),
-				getCacheConfiguration().isTimeToIdleEnabled());
+		AtomicReference<@Nullable T> loadedValue = new AtomicReference<>();
+		Duration readTtl = getCacheConfiguration().isTimeToIdleEnabled() ? getTimeToLive(key) : null;
+
+		byte[] binaryValue = getCacheWriter().get(getName(), binaryKey, () -> {
+			T value = loadCacheValue(key, valueLoader);
+			loadedValue.set(value);
+			return serializeCacheValue(toStoreValue(value));
+		}, readTtl, () -> getTimeToLive(key, loadedValue.get()));
 
 		ValueWrapper result = toValueWrapper(deserializeCacheValue(binaryValue));
 

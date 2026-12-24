@@ -40,6 +40,7 @@ import org.springframework.util.Assert;
  * @author Christoph Strobl
  * @author Mark Paluch
  * @author John Blum
+ * @author Mohit Gupta
  * @since 2.0
  */
 public interface RedisCacheWriter extends CacheStatisticsProvider {
@@ -169,6 +170,44 @@ public interface RedisCacheWriter extends CacheStatisticsProvider {
 		if (bytes == null) {
 			bytes = valueLoader.get();
 			put(name, key, bytes, ttl);
+		}
+
+		return bytes;
+	}
+
+	/**
+	 * Get the binary value representation from Redis stored for the given key, obtaining the value from
+	 * {@code valueLoader} if necessary and computing the {@link Duration TTL expiration} via {@code writeTtl}.
+	 * <p>
+	 * When {@code readTtl} is provided (for Time-to-Idle expiration), cache hits update the entry's expiration using
+	 * {@code readTtl}. On a cache miss, {@code writeTtl} is evaluated after {@code valueLoader} completes so the
+	 * expiration can depend on the loaded value.
+	 * <p>
+	 * If possible (and configured for locking), implementations should ensure that the loading operation is synchronized
+	 * so that the specified {@code valueLoader} is only called once in case of concurrent access on the same key.
+	 *
+	 * @param name must not be {@literal null}.
+	 * @param key must not be {@literal null}.
+	 * @param valueLoader value loader that creates the value if the cache lookup has not been successful; must not be
+	 *          {@literal null}.
+	 * @param readTtl optional {@link Duration} specifying the {@literal expiration timeout} for cache hits when
+	 *          Time-to-Idle is enabled; can be {@literal null}.
+	 * @param writeTtl supplier computing the {@link Duration TTL expiration} to apply when storing the loaded value; must
+	 *          not be {@literal null}.
+	 * @return the cached or loaded binary value.
+	 * @since 4.3
+	 */
+	default byte[] get(String name, byte[] key, Supplier<byte[]> valueLoader, @Nullable Duration readTtl,
+			Supplier<@Nullable Duration> writeTtl) {
+
+		Assert.notNull(valueLoader, "ValueLoader must not be null");
+		Assert.notNull(writeTtl, "Write TTL supplier must not be null");
+
+		byte[] bytes = readTtl != null ? get(name, key, readTtl) : get(name, key);
+
+		if (bytes == null) {
+			bytes = valueLoader.get();
+			put(name, key, bytes, writeTtl.get());
 		}
 
 		return bytes;

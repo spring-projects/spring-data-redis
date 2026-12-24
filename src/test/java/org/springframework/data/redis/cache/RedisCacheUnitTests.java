@@ -19,10 +19,18 @@ import static org.assertj.core.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
+import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.cache.Cache.ValueWrapper;
+import org.springframework.data.redis.cache.RedisCacheWriter.TtlFunction;
+import org.springframework.data.redis.connection.RedisConnection;
+import org.springframework.data.redis.connection.RedisConnectionFactory;
+import org.springframework.data.redis.connection.RedisStringCommands;
+import org.springframework.data.redis.connection.SetCondition;
+import org.springframework.data.redis.core.types.Expiration;
 import org.springframework.data.redis.serializer.RedisSerializationContext.SerializationPair;
 
 /**
@@ -30,6 +38,7 @@ import org.springframework.data.redis.serializer.RedisSerializationContext.Seria
  *
  * @author John Blum
  * @author Mark Paluch
+ * @author Mohit Gupta
  */
 class RedisCacheUnitTests {
 
@@ -54,6 +63,136 @@ class RedisCacheUnitTests {
 		verify(mockCacheWriter, times(1)).retrieve(eq("TestCache"), isA(byte[].class));
 		verify(mockCacheWriter).supportsAsyncRetrieve();
 		verifyNoMoreInteractions(mockCacheWriter);
+	}
+
+	@Test // GH-3549
+	void getWithValueLoaderComputesTtlWithLoadedValue() {
+
+		Duration nullValueTtl = Duration.ofMinutes(1);
+		Duration loadedValueTtl = Duration.ofHours(1);
+
+		RedisConnectionFactory connectionFactory = mock(RedisConnectionFactory.class);
+		RedisConnection connection = mock(RedisConnection.class);
+		RedisStringCommands stringCommands = mock(RedisStringCommands.class);
+
+		doReturn(connection).when(connectionFactory).getConnection();
+		doReturn(stringCommands).when(connection).stringCommands();
+		doReturn(null).when(stringCommands).get(any());
+
+		TtlFunction ttlFunction = spy(new TtlFunction() {
+			@Override
+			public Duration getTimeToLive(Object key, Object value) {
+				return value == null ? nullValueTtl : loadedValueTtl;
+			}
+		});
+
+		RedisCacheConfiguration cacheConfiguration = RedisCacheConfiguration.defaultCacheConfig()
+				.entryTtl(ttlFunction);
+		RedisCache cache = new RedisCache("TestCache", RedisCacheWriter.nonLockingRedisCacheWriter(connectionFactory),
+				cacheConfiguration);
+
+		String result = cache.get("TestKey", () -> "LoadedValue");
+
+		assertThat(result).isEqualTo("LoadedValue");
+		verify(ttlFunction).getTimeToLive("TestKey", "LoadedValue");
+		verifyNoMoreInteractions(ttlFunction);
+		verify(stringCommands).set(any(byte[].class), any(byte[].class), eq(SetCondition.upsert()),
+				eq(Expiration.from(loadedValueTtl)));
+	}
+
+	@Test // GH-3549
+	void getWithValueLoaderComputesTtlWithNullValueWhenAllowed() {
+
+		Duration nullValueTtl = Duration.ofMinutes(1);
+		Duration nonNullValueTtl = Duration.ofHours(1);
+
+		RedisConnectionFactory connectionFactory = mock(RedisConnectionFactory.class);
+		RedisConnection connection = mock(RedisConnection.class);
+		RedisStringCommands stringCommands = mock(RedisStringCommands.class);
+
+		doReturn(connection).when(connectionFactory).getConnection();
+		doReturn(stringCommands).when(connection).stringCommands();
+		doReturn(null).when(stringCommands).get(any());
+
+		TtlFunction ttlFunction = spy(new TtlFunction() {
+			@Override
+			public Duration getTimeToLive(Object key, Object value) {
+				return value == null ? nullValueTtl : nonNullValueTtl;
+			}
+		});
+
+		RedisCacheConfiguration cacheConfiguration = RedisCacheConfiguration.defaultCacheConfig()
+				.entryTtl(ttlFunction);
+		RedisCache cache = new RedisCache("TestCache", RedisCacheWriter.nonLockingRedisCacheWriter(connectionFactory),
+				cacheConfiguration);
+
+		Object result = cache.get("TestKey", () -> null);
+
+		assertThat(result).isNull();
+		verify(ttlFunction).getTimeToLive("TestKey", null);
+		verifyNoMoreInteractions(ttlFunction);
+		verify(stringCommands).set(any(byte[].class), any(byte[].class), eq(SetCondition.upsert()),
+				eq(Expiration.from(nullValueTtl)));
+	}
+
+	@Test // GH-3549
+	void getWithValueLoaderDoesNotInvokeTtlFunctionOnCacheHitWhenTimeToIdleDisabled() {
+
+		RedisCacheConfiguration cacheConfiguration = RedisCacheConfiguration.defaultCacheConfig()
+				.serializeValuesWith(SerializationPair.byteArray());
+		byte[] cachedBytes = "CachedValue".getBytes();
+
+		RedisCacheWriter mockCacheWriter = mock(RedisCacheWriter.class);
+		doCallRealMethod().when(mockCacheWriter).get(anyString(), any(), any(), any(), any());
+		doReturn(cachedBytes).when(mockCacheWriter).get(anyString(), any());
+
+		AtomicBoolean ttlInvoked = new AtomicBoolean(false);
+		RedisCache cache = new RedisCache("TestCache", mockCacheWriter, cacheConfiguration.entryTtl((key, value) -> {
+			ttlInvoked.set(true);
+			return Duration.ofMinutes(5);
+		}));
+
+		byte[] result = cache.get("TestKey", () -> "LoadedValue".getBytes());
+
+		assertThat(result).isEqualTo(cachedBytes);
+		assertThat(ttlInvoked).isFalse();
+	}
+
+	@Test // GH-3549
+	void getWithValueLoaderWithTimeToIdleEnabledUsesReadTtlOnHitAndLoadedValueTtlOnMiss() {
+
+		Duration readTtl = Duration.ofMinutes(1);
+		Duration writeTtl = Duration.ofHours(1);
+		byte[] cachedBytes = "CachedValue".getBytes();
+
+		RedisConnectionFactory connectionFactory = mock(RedisConnectionFactory.class);
+		RedisConnection connection = mock(RedisConnection.class);
+		RedisStringCommands stringCommands = mock(RedisStringCommands.class);
+
+		doReturn(connection).when(connectionFactory).getConnection();
+		doReturn(stringCommands).when(connection).stringCommands();
+		doReturn(null).doReturn(cachedBytes).when(stringCommands).getEx(any(), any());
+
+		TtlFunction ttlFunction = spy(new TtlFunction() {
+			@Override
+			public Duration getTimeToLive(Object key, Object value) {
+				return value == null ? readTtl : writeTtl;
+			}
+		});
+
+		RedisCacheConfiguration cacheConfiguration = RedisCacheConfiguration.defaultCacheConfig()
+				.serializeValuesWith(SerializationPair.byteArray()).entryTtl(ttlFunction).enableTimeToIdle();
+		RedisCache cache = new RedisCache("TestCache", RedisCacheWriter.nonLockingRedisCacheWriter(connectionFactory),
+				cacheConfiguration);
+
+		byte[] missResult = cache.get("TestKey", () -> "LoadedValue".getBytes());
+		byte[] hitResult = cache.get("TestKey", () -> "ShouldNotLoad".getBytes());
+
+		assertThat(missResult).isEqualTo("LoadedValue".getBytes());
+		assertThat(hitResult).isEqualTo(cachedBytes);
+		verify(stringCommands).set(any(byte[].class), eq("LoadedValue".getBytes()), eq(SetCondition.upsert()),
+				eq(Expiration.from(writeTtl)));
+		verify(stringCommands, times(2)).getEx(any(byte[].class), eq(Expiration.from(readTtl)));
 	}
 
 	private <T> CompletableFuture<T> usingCompletedFuture(T value) {

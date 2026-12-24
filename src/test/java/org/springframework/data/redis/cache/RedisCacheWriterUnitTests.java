@@ -21,6 +21,8 @@ import static org.mockito.Mockito.*;
 
 import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Supplier;
 
 import org.junit.jupiter.api.Test;
 
@@ -28,6 +30,7 @@ import org.junit.jupiter.api.Test;
  * Unit tests for {@link RedisCacheWriter}.
  *
  * @author John Blum
+ * @author Mohit Gupta
  */
 class RedisCacheWriterUnitTests {
 
@@ -67,5 +70,53 @@ class RedisCacheWriterUnitTests {
 		verify(cacheWriter, times(1)).retrieve(eq("TestCacheName"), eq(key));
 		verify(cacheWriter, times(1)).retrieve(eq("TestCacheName"), eq(key), isNull());
 		verifyNoMoreInteractions(cacheWriter);
+	}
+
+	@Test // GH-3549
+	void defaultGetWithWriteTtlSupplierEvaluatesTtlAfterValueLoader() {
+
+		byte[] key = "TestKey".getBytes();
+		byte[] value = "TestValue".getBytes();
+		Duration ttl = Duration.ofHours(1);
+
+		RedisCacheWriter cacheWriter = mock(RedisCacheWriter.class);
+		AtomicBoolean loaded = new AtomicBoolean(false);
+
+		doCallRealMethod().when(cacheWriter).get(anyString(), any(), any(), any(), any(Supplier.class));
+		doReturn(null).when(cacheWriter).get(anyString(), any());
+
+		byte[] result = cacheWriter.get("TestCacheName", key, () -> {
+			loaded.set(true);
+			return value;
+		}, null, () -> {
+			assertThat(loaded).isTrue();
+			return ttl;
+		});
+
+		assertThat(result).isEqualTo(value);
+		verify(cacheWriter).get("TestCacheName", key);
+		verify(cacheWriter).put("TestCacheName", key, value, ttl);
+	}
+
+	@Test // GH-3549
+	void defaultGetWithReadTtlUsesReadTtlOnCacheHit() {
+
+		byte[] key = "TestKey".getBytes();
+		byte[] value = "TestValue".getBytes();
+		Duration readTtl = Duration.ofMinutes(5);
+
+		RedisCacheWriter cacheWriter = mock(RedisCacheWriter.class);
+
+		doCallRealMethod().when(cacheWriter).get(anyString(), any(), any(), any(), any(Supplier.class));
+		doReturn(value).when(cacheWriter).get(anyString(), any(), any());
+
+		byte[] result = cacheWriter.get("TestCacheName", key, () -> {
+			throw new AssertionError("valueLoader should not be called on cache hit");
+		}, readTtl, () -> {
+			throw new AssertionError("writeTtl should not be called on cache hit");
+		});
+
+		assertThat(result).isEqualTo(value);
+		verify(cacheWriter).get("TestCacheName", key, readTtl);
 	}
 }

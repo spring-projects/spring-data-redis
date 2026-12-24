@@ -25,6 +25,7 @@ import reactor.core.publisher.Mono;
 
 import java.nio.ByteBuffer;
 import java.time.Duration;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -47,6 +48,7 @@ import org.springframework.data.redis.core.types.Expiration;
  *
  * @author John Blum
  * @author Christoph Strobl
+ * @author Mohit Gupta
  */
 @ExtendWith(MockitoExtension.class)
 class DefaultRedisCacheWriterUnitTests {
@@ -192,5 +194,58 @@ class DefaultRedisCacheWriterUnitTests {
 		verify(mockStringCommands, times(1)).set(eq(key), any());
 		verify(reactiveMockConnection, never()).stringCommands();
 		verify(reactiveMockStringCommands, never()).set(eq(ByteBuffer.wrap(key)), any());
+	}
+
+	@Test // GH-3549
+	void getWithWriteTtlSupplierEvaluatesWriteTtlAfterLoadingValue() {
+
+		byte[] key = "TestKey".getBytes();
+		byte[] value = "TestValue".getBytes();
+		Duration writeTtl = Duration.ofMinutes(15);
+
+		RedisStringCommands mockStringCommands = mock(RedisStringCommands.class);
+
+		doReturn(mockStringCommands).when(this.mockConnection).stringCommands();
+		doReturn(null).when(mockStringCommands).get(eq(key));
+
+		RedisCacheWriter cacheWriter = newRedisCacheWriter();
+		AtomicBoolean loaded = new AtomicBoolean(false);
+
+		byte[] result = cacheWriter.get("TestCache", key, () -> {
+			loaded.set(true);
+			return value;
+		}, null, () -> {
+			assertThat(loaded).isTrue();
+			return writeTtl;
+		});
+
+		assertThat(result).isEqualTo(value);
+		verify(mockStringCommands).get(eq(key));
+		verify(mockStringCommands).set(eq(key), eq(value), eq(SetCondition.upsert()), eq(Expiration.from(writeTtl)));
+	}
+
+	@Test // GH-3549
+	void getWithWriteTtlSupplierDoesNotInvokeWriteTtlOnCacheHit() {
+
+		byte[] key = "TestKey".getBytes();
+		byte[] value = "TestValue".getBytes();
+		Duration readTtl = Duration.ofMinutes(5);
+
+		RedisStringCommands mockStringCommands = mock(RedisStringCommands.class);
+
+		doReturn(mockStringCommands).when(this.mockConnection).stringCommands();
+		doReturn(value).when(mockStringCommands).getEx(eq(key), eq(Expiration.from(readTtl)));
+
+		RedisCacheWriter cacheWriter = newRedisCacheWriter();
+
+		byte[] result = cacheWriter.get("TestCache", key, () -> {
+			throw new AssertionError("valueLoader should not be invoked on cache hit");
+		}, readTtl, () -> {
+			throw new AssertionError("writeTtl should not be invoked on cache hit");
+		});
+
+		assertThat(result).isEqualTo(value);
+		verify(mockStringCommands).getEx(eq(key), eq(Expiration.from(readTtl)));
+		verifyNoMoreInteractions(mockStringCommands);
 	}
 }
