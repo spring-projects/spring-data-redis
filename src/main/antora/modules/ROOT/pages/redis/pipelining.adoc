@@ -27,7 +27,7 @@ Note that the value returned from the callback is required to be `null`, as this
 
 [TIP]
 ====
-The Lettuce driver supports fine-grained flush control that allows to either flush commands as they appear, buffer or send them at connection close.
+The Lettuce driver supports fine-grained flush control, which lets you flush commands as they appear, buffer them, or send them when the connection closes.
 
 [source,java]
 ----
