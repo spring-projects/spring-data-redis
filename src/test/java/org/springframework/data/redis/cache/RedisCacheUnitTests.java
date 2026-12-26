@@ -19,17 +19,21 @@ import static org.assertj.core.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.cache.Cache.ValueWrapper;
 import org.springframework.data.redis.serializer.RedisSerializationContext.SerializationPair;
+import org.springframework.data.redis.serializer.RedisSerializer;
 
 /**
  * Unit tests for {@link RedisCache}.
  *
  * @author John Blum
  * @author Mark Paluch
+ * @author Dian Fu
  */
 class RedisCacheUnitTests {
 
@@ -54,6 +58,35 @@ class RedisCacheUnitTests {
 		verify(mockCacheWriter, times(1)).retrieve(eq("TestCache"), isA(byte[].class));
 		verify(mockCacheWriter).supportsAsyncRetrieve();
 		verifyNoMoreInteractions(mockCacheWriter);
+	}
+
+	@Test // GH-3553
+	void retrieveUsesLoadedValueForTimeToLive() {
+
+		RedisCacheWriter writer = mock(RedisCacheWriter.class);
+		doReturn(true).when(writer).supportsAsyncRetrieve();
+		doReturn(usingCompletedFuture(null)).when(writer).retrieve(anyString(), any(byte[].class));
+		CompletableFuture<Void> stored = new CompletableFuture<>();
+		doReturn(stored).when(writer).store(anyString(), any(byte[].class), any(byte[].class), nullable(Duration.class));
+
+		Duration missing = Duration.ofSeconds(10);
+		Duration present = Duration.ofHours(1);
+		RedisCacheWriter.TtlFunction ttl = mock(RedisCacheWriter.TtlFunction.class);
+		when(ttl.getTimeToLive("missing", null)).thenReturn(missing);
+		when(ttl.getTimeToLive("present", "book")).thenReturn(present);
+		RedisCacheConfiguration configuration = RedisCacheConfiguration.defaultCacheConfig().entryTtl(ttl);
+		RedisCache cache = new RedisCache("TestCache", writer, configuration);
+
+		CompletableFuture<String> result = cache.retrieve("missing", () -> usingCompletedFuture(null));
+		assertThat(result).isNotDone();
+		stored.complete(null);
+		assertThat(result).isCompletedWithValue(null);
+		assertThat(cache.retrieve("present", () -> usingCompletedFuture("book"))).isCompletedWithValue("book");
+
+		verify(writer).store(eq("TestCache"), eq("TestCache::missing".getBytes(StandardCharsets.UTF_8)),
+				eq(RedisCache.BINARY_NULL_VALUE), eq(missing));
+		verify(writer).store(eq("TestCache"), eq("TestCache::present".getBytes(StandardCharsets.UTF_8)),
+				eq(RedisSerializer.java().serialize("book")), eq(present));
 	}
 
 	private <T> CompletableFuture<T> usingCompletedFuture(T value) {
