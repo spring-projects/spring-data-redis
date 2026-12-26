@@ -300,7 +300,7 @@ public class RedisCache extends AbstractValueAdaptingCache {
 				byte[] binaryKey = createAndConvertCacheKey(key);
 				byte[] binaryValue = serializeCacheValue(cacheValue);
 
-				Duration timeToLive = getTimeToLive(key, cacheValue);
+				Duration timeToLive = getTimeToLive(key, value);
 
 				return getCacheWriter().store(getName(), binaryKey, binaryValue, timeToLive).thenApply(v -> value);
 			});
