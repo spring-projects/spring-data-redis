@@ -6,6 +6,12 @@ By default, the prefix is set to `getClass().getName()`.
 You can alter this default by setting `@RedisHash` on the aggregate root level or by setting up a programmatic configuration.
 However, the annotated keyspace supersedes any other configuration.
 
+IMPORTANT: Avoid colons (`:`) in repository keyspace names.
+The xref:redis/redis-repositories/expirations.adoc[expiration listener] splits a key at the first colon.
+For example, it interprets `eu:orders:42` as keyspace `eu` and ID `orders:42`.
+If you stored ID `42` in the `eu:orders` keyspace, that ID can remain in the keyspace set and secondary indexes after the hash expires.
+Use a name such as `eu-orders` instead.
+
 The following example shows how to set the keyspace configuration with the `@EnableRedisRepositories` annotation:
 
 .Keyspace Setup via `@EnableRedisRepositories`
