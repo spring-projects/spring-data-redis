@@ -55,6 +55,7 @@ import org.springframework.util.ObjectUtils;
  * @author Michele Mancioppi
  * @author Andrey Shlykov
  * @author John Blum
+ * @author 강경현
  * @since 2.0
  */
 class LettuceReactiveZSetCommands implements ReactiveZSetCommands {
@@ -378,7 +379,7 @@ class LettuceReactiveZSetCommands implements ReactiveZSetCommands {
 
 			Flux<ScoredValue<ByteBuffer>> result;
 
-			if (command.getCount() > 1) {
+			if (command.getCount() == 0 || command.getCount() > 1) {
 				result = command.getDirection() == PopDirection.MIN
 						? reactiveCommands.zpopmin(command.getKey(), command.getCount())
 						: reactiveCommands.zpopmax(command.getKey(), command.getCount());
