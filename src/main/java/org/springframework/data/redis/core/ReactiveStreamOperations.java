@@ -52,6 +52,7 @@ import org.springframework.util.Assert;
  * @author Marcin Zielinski
  * @author John Blum
  * @author jinkshower
+ * @author Geonho Park
  * @since 2.2
  */
 @NullUnmarked
@@ -744,7 +745,7 @@ public interface ReactiveStreamOperations<K, HK, HV> extends HashMapperProvider<
 	 *
 	 * @param key the stream key.
 	 * @param count length of the stream.
-	 * @param approximateTrimming the trimming must be performed in a approximated way in order to maximize performances.
+	 * @param approximateTrimming the trimming must be performed in an approximated way in order to maximize performance.
 	 * @return number of removed entries.
 	 * @since 2.4
 	 * @see <a href="https://redis.io/commands/xtrim">Redis Documentation: XTRIM</a>

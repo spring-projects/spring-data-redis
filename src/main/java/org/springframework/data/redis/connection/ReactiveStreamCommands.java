@@ -68,6 +68,7 @@ import org.springframework.util.Assert;
  * @author Mark John Moreno
  * @author jinkshower
  * @author Jeonggyu Choi
+ * @author Geonho Park
  * @since 2.2
  */
 public interface ReactiveStreamCommands {
@@ -2031,7 +2032,7 @@ public interface ReactiveStreamCommands {
 	 *
 	 * @param key the stream key.
 	 * @param count length of the stream.
-	 * @param approximateTrimming the trimming must be performed in a approximated way in order to maximize performances.
+	 * @param approximateTrimming the trimming must be performed in an approximated way in order to maximize performance.
 	 * @return {@link Mono} emitting the number of removed entries.
 	 * @since 2.4
 	 * @see <a href="https://redis.io/commands/xtrim">Redis Documentation: XTRIM</a>
