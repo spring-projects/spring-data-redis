@@ -45,6 +45,7 @@ import org.springframework.data.redis.core.ZSetOperations.TypedTuple;
  * @author Mark Paluch
  * @author Christoph Strobl
  * @author Andrey Shlykov
+ * @author Geonho Park
  * @see <a href="https://redis.io/commands#zset">Redis Documentation: Sorted Set Commands</a>
  * @since 2.0
  */
@@ -601,9 +602,9 @@ public interface ReactiveZSetOperations<K, V> {
 	 *
 	 * @param key must not be {@literal null}.
 	 * @param range must not be {@literal null}.
-	 * @return a {@link Mono} emitting the number or removed elements.
+	 * @return a {@link Mono} emitting the number of removed elements.
 	 * @since 2.5
-	 * @see <a href="https://redis.io/commands/zremrangebyrank">Redis Documentation: ZREMRANGEBYRANK</a>
+	 * @see <a href="https://redis.io/commands/zremrangebylex">Redis Documentation: ZREMRANGEBYLEX</a>
 	 */
 	Mono<Long> removeRangeByLex(@NonNull K key, @NonNull Range<String> range);
 

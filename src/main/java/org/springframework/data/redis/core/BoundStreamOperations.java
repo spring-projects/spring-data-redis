@@ -40,6 +40,7 @@ import org.springframework.data.redis.connection.stream.StreamReadOptions;
  * @author Christoph Strobl
  * @author Dengliming
  * @author Viktoriya Kutsarova
+ * @author Geonho Park
  * @since 2.2
  */
 @NullUnmarked
@@ -266,7 +267,7 @@ public interface BoundStreamOperations<K, HK, HV> {
 	 * Trims the stream to {@code count} elements.
 	 *
 	 * @param count length of the stream.
-	 * @param approximateTrimming the trimming must be performed in a approximated way in order to maximize performances.
+	 * @param approximateTrimming the trimming must be performed in an approximated way in order to maximize performance.
 	 * @return number of removed entries. {@literal null} when used in pipeline / transaction.
 	 * @since 2.4
 	 * @see <a href="https://redis.io/commands/xtrim">Redis Documentation: XTRIM</a>

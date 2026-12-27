@@ -47,6 +47,7 @@ import org.springframework.util.StringUtils;
  * @author Mark John Moreno
  * @author Jeonggyu Choi
  * @author Viktoriya Kutsarova
+ * @author Geonho Park
  * @since 2.2
  * @see RedisCommands
  * @see <a href="https://redis.io/topics/streams-intro">Redis Documentation - Streams</a>
@@ -1618,7 +1619,7 @@ public interface RedisStreamCommands {
 	 *
 	 * @param key the stream key.
 	 * @param count length of the stream.
-	 * @param approximateTrimming the trimming must be performed in a approximated way in order to maximize performances.
+	 * @param approximateTrimming the trimming must be performed in an approximated way in order to maximize performance.
 	 * @return number of removed entries. {@literal null} when used in pipeline / transaction.
 	 * @since 2.4
 	 * @see <a href="https://redis.io/commands/xtrim">Redis Documentation: XTRIM</a>
