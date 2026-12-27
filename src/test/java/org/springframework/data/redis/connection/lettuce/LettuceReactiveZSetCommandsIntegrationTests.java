@@ -45,6 +45,7 @@ import org.springframework.data.redis.test.condition.EnabledOnCommand;
  * @author Christoph Strobl
  * @author Mark Paluch
  * @author Michele Mancioppi
+ * @author 강경현
  */
 @ParameterizedClass
 public class LettuceReactiveZSetCommandsIntegrationTests extends LettuceReactiveCommandsTestSupport {
@@ -554,6 +555,17 @@ public class LettuceReactiveZSetCommandsIntegrationTests extends LettuceReactive
 				.verifyComplete();
 	}
 
+	@Test // GH-3560
+	@EnabledOnCommand("ZPOPMIN")
+	void zPopMinShouldNotRemoveMembersWhenCountIsZero() {
+
+		nativeCommands.zadd(KEY_1, 1D, VALUE_1, 2D, VALUE_2, 3D, VALUE_3);
+
+		connection.zSetCommands().zPopMin(KEY_1_BBUFFER, 0).as(StepVerifier::create).verifyComplete();
+
+		assertThat(nativeCommands.zrange(KEY_1, 0, -1)).containsExactly(VALUE_1, VALUE_2, VALUE_3);
+	}
+
 	@Test // GH-2007
 	@EnabledOnCommand("BZPOPMIN")
 	void bzPopMinShouldReturnCorrectly() {
@@ -580,6 +592,17 @@ public class LettuceReactiveZSetCommandsIntegrationTests extends LettuceReactive
 		connection.zSetCommands().zPopMax(KEY_1_BBUFFER, 2).as(StepVerifier::create)
 				.expectNext(new DefaultTuple(VALUE_2_BYTES, 2D)).expectNext(new DefaultTuple(VALUE_1_BYTES, 1D))
 				.verifyComplete();
+	}
+
+	@Test // GH-3560
+	@EnabledOnCommand("ZPOPMAX")
+	void zPopMaxShouldNotRemoveMembersWhenCountIsZero() {
+
+		nativeCommands.zadd(KEY_2, 1D, VALUE_1, 2D, VALUE_2, 3D, VALUE_3);
+
+		connection.zSetCommands().zPopMax(KEY_2_BBUFFER, 0).as(StepVerifier::create).verifyComplete();
+
+		assertThat(nativeCommands.zrange(KEY_2, 0, -1)).containsExactly(VALUE_1, VALUE_2, VALUE_3);
 	}
 
 	@Test // GH-2007
