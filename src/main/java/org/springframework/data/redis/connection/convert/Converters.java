@@ -63,8 +63,6 @@ import org.springframework.util.StringUtils;
  */
 public abstract class Converters {
 
-	private static final Log LOGGER = LogFactory.getLog(Converters.class);
-
 	private static final byte[] ONE = new byte[] { '1' };
 	private static final byte[] ZERO = new byte[] { '0' };
 	private static final String CLUSTER_NODES_LINE_SEPARATOR = "\n";
@@ -463,8 +461,9 @@ public abstract class Converters {
 			}
 		}
 
-		if (LOGGER.isDebugEnabled()) {
-			LOGGER.debug("parsing %s (%s) as %s".formatted(sourcePath, path, targetType));
+		Log logger = LogFactory.getLog(Converters.class);
+		if (logger.isDebugEnabled()) {
+			logger.debug("parsing %s (%s) as %s".formatted(sourcePath, path, targetType));
 		}
 
 		if (targetType == Object.class) {
