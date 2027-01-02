@@ -43,6 +43,7 @@ import org.springframework.data.redis.connection.util.ByteArrayWrapper;
 import org.springframework.data.redis.core.convert.GeoIndexedPropertyValue;
 import org.springframework.data.redis.core.convert.RedisConverter;
 import org.springframework.data.redis.core.convert.RedisData;
+import org.springframework.data.redis.core.mapping.RedisPersistentEntity;
 import org.springframework.data.redis.core.mapping.RedisPersistentProperty;
 import org.springframework.data.redis.repository.query.RedisOperationChain;
 import org.springframework.data.redis.repository.query.RedisOperationChain.NearPath;
@@ -57,6 +58,7 @@ import org.springframework.util.CollectionUtils;
  * @author Christoph Strobl
  * @author Mark Paluch
  * @author Junghoon Ban
+ * @author Pruthvi Zandawala
  * @since 1.7
  */
 class RedisQueryEngine extends QueryEngine<RedisKeyValueAdapter, RedisOperationChain, Comparator<?>> {
@@ -295,7 +297,8 @@ class RedisQueryEngine extends QueryEngine<RedisKeyValueAdapter, RedisOperationC
 
 				PersistentPropertyPath<RedisPersistentProperty> path = converter.getMappingContext()
 						.getPersistentPropertyPath(pathAndValue.getPath(), domainType);
-				if (path.getLeafProperty().isIdProperty()) {
+				RedisPersistentEntity<?> entity = converter.getMappingContext().getRequiredPersistentEntity(domainType);
+				if (entity.isIdProperty(path.getLeafProperty())) {
 					byte[] key = converter.getConversionService().convert(pathAndValue.getFirstValue(), byte[].class);
 					keys.add(key);
 				} else {

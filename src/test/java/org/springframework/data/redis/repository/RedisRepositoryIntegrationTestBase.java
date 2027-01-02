@@ -60,6 +60,7 @@ import org.springframework.data.util.Streamable;
  * @author Christoph Strobl
  * @author Mark Paluch
  * @author John Blum
+ * @author Pruthvi Zandawala
  */
 public abstract class RedisRepositoryIntegrationTestBase {
 
@@ -166,6 +167,32 @@ public abstract class RedisRepositoryIntegrationTestBase {
 		assertThat(dtos).hasSize(2) //
 				.extracting(PersonDto::firstname) //
 				.contains(rand.getFirstname(), egwene.getFirstname());
+	}
+
+	@Test // GH-3126
+	void shouldFindByNestedIdProperty() {
+
+		Person rand = new Person("rand", "al'thor");
+		repo.save(rand);
+
+		City hometown = new City();
+		hometown.setId(rand.getId());
+
+		Person egwene = new Person("egwene", "al'vere");
+		egwene.setHometown(hometown);
+		repo.save(egwene);
+
+		assertThat(repo.findByHometownId(rand.getId())).extracting(Person::getFirstname).containsExactly("egwene");
+	}
+
+	@Test // GH-3126
+	void shouldFindByPropertyNamedIdThatIsNotTheIdentifier() {
+
+		kvTemplate.delete(User.class);
+
+		userRepository.saveAll(List.of(User.of("rand").id("egwene"), User.of("egwene").id("perrin")));
+
+		assertThat(userRepository.readById("egwene")).extracting(User::getName).containsExactly("rand");
 	}
 
 	@Test // DATAREDIS-425
@@ -639,6 +666,8 @@ public abstract class RedisRepositoryIntegrationTestBase {
 
 		Person findEntityById(String id);
 
+		List<Person> findByHometownId(String id);
+
 		<T> T findProjectionById(String id, Class<T> projection);
 
 		Streamable<PersonProjection> findProjectionStreamBy();
@@ -665,10 +694,13 @@ public abstract class RedisRepositoryIntegrationTestBase {
 
 	public interface ImmutableObjectRepository extends CrudRepository<Immutable, String> {}
 
-	public interface UserRepository extends CrudRepository<User, String> {}
+	public interface UserRepository extends CrudRepository<User, String> {
+
+		List<User> readById(String id);
+	}
 
 	/**
-	 * Custom Redis {@link IndexConfiguration} forcing index of {@link Person#lastname}.
+	 * Custom Redis {@link IndexConfiguration} forcing index of {@link Person#lastname} and {@code hometown.id}.
 	 *
 	 * @author Christoph Strobl
 	 */
@@ -676,7 +708,8 @@ public abstract class RedisRepositoryIntegrationTestBase {
 
 		@Override
 		protected Iterable<IndexDefinition> initialConfiguration() {
-			return Collections.singleton(new SimpleIndexDefinition("persons", "lastname"));
+			return List.of(new SimpleIndexDefinition("persons", "lastname"),
+					new SimpleIndexDefinition("persons", "hometown.id"));
 		}
 	}
 
@@ -905,6 +938,8 @@ public abstract class RedisRepositoryIntegrationTestBase {
 
 		@Id private final String name;
 
+		@Indexed private String id; // not the identifier: an id from another system
+
 		private OffsetDateTime lastAccessed;
 
 		private OffsetTime expiration;
@@ -927,6 +962,11 @@ public abstract class RedisRepositoryIntegrationTestBase {
 
 		public String getName() {
 			return this.name;
+		}
+
+		public User id(String id) {
+			this.id = id;
+			return this;
 		}
 
 		public User lastAccess(OffsetDateTime dateTime) {
